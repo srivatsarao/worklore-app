@@ -1,5 +1,10 @@
 import { FormEvent, useState } from 'react';
 import { X } from 'lucide-react';
+import {
+  consumePendingOAuthSignIn,
+  markPendingOAuthSignIn,
+  trackEvent,
+} from '../lib/analytics';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 interface AuthModalProps {
@@ -40,6 +45,7 @@ export function AuthModal({
 
     try {
       onBeforeOAuthRedirect?.();
+      markPendingOAuthSignIn('google');
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
@@ -47,10 +53,12 @@ export function AuthModal({
         },
       });
       if (oauthError) {
+        consumePendingOAuthSignIn();
         setError(oauthError.message);
         setLoading(false);
       }
     } catch (err) {
+      consumePendingOAuthSignIn();
       setError(
         err instanceof Error ? err.message : 'Could not start Google sign-in.',
       );
@@ -107,6 +115,12 @@ export function AuthModal({
           setError(signUpError.message);
           setLoading(false);
           return;
+        }
+        const isNewUser =
+          Boolean(data.user) &&
+          (!data.user?.identities || data.user.identities.length > 0);
+        if (isNewUser) {
+          trackEvent('signup_completed', { method: 'email' });
         }
         if (data.session) {
           setLoading(false);

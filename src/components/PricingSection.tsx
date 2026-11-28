@@ -1,5 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
+import { trackEvent } from '../lib/analytics';
 import { joinProWaitlist } from '../utils/experienceStorage';
 
 interface PricingSectionProps {
@@ -20,6 +21,9 @@ export function PricingSection({ onStartNew }: PricingSectionProps) {
     setSubmitting(true);
     try {
       const { alreadyJoined } = await joinProWaitlist(email, 'pricing_pro');
+      if (!alreadyJoined) {
+        trackEvent('waitlist_joined');
+      }
       setSuccessMessage(
         alreadyJoined
           ? "You're already on the list."

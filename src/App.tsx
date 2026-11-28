@@ -10,6 +10,12 @@ import { PrivacyModal } from './components/PrivacyModal';
 import { ReviewScreen } from './components/ReviewScreen';
 import { SignInScreen } from './components/SignInScreen';
 import { StartScreen } from './components/StartScreen';
+import {
+  consumePendingOAuthSignIn,
+  identifyUser,
+  resetAnalytics,
+  trackEvent,
+} from './lib/analytics';
 import { supabase } from './lib/supabase';
 import {
   HiddenNameRule,
@@ -27,6 +33,7 @@ import {
   createEmptyProject,
   createOpeningMessages,
   ELEMENT_DEFINITIONS,
+  getStorySummaryStats,
   loadProject,
   makeId,
   persistInterviewScrollY,
@@ -95,6 +102,7 @@ export default function App() {
       setSaveError(null);
       try {
         const saved = await saveExperienceToCloud(userId, current);
+        trackEvent('project_saved');
         setProject((prev) => ({
           ...prev,
           cloudId: saved.id,
@@ -122,6 +130,24 @@ export default function App() {
 
     const handleAuthenticatedUser = async (activeUser: User) => {
       setUser(activeUser);
+      identifyUser(activeUser.id);
+
+      const pendingOAuth = consumePendingOAuthSignIn();
+      if (pendingOAuth === 'google') {
+        const createdAtMs = activeUser.created_at
+          ? new Date(activeUser.created_at).getTime()
+          : 0;
+        const lastSignInMs = activeUser.last_sign_in_at
+          ? new Date(activeUser.last_sign_in_at).getTime()
+          : Date.now();
+        if (
+          createdAtMs > 0 &&
+          Math.abs(lastSignInMs - createdAtMs) < 60_000
+        ) {
+          trackEvent('signup_completed', { method: 'google' });
+        }
+      }
+
       const pendingSave =
         window.localStorage.getItem(PENDING_SAVE_STORAGE_KEY) === '1';
       const postAuthDestination = window.localStorage.getItem(
@@ -164,6 +190,7 @@ export default function App() {
         } else {
           setUser(null);
           setExperiences([]);
+          resetAnalytics();
         }
       },
     );
@@ -211,6 +238,7 @@ export default function App() {
     const hasExistingInterview = project.messages.length > 0;
     if (!hasExistingInterview) {
       persistInterviewScrollY(null);
+      trackEvent('interview_started');
     }
 
     updateProject((prev) => {
@@ -231,6 +259,17 @@ export default function App() {
   };
 
   const handleFinishToReview = () => {
+    const current = projectRef.current;
+    if (!current.bulletsSeeded) {
+      if (current.currentElementIndex < ELEMENT_DEFINITIONS.length) {
+        trackEvent('record_completed', {
+          story_strength: getStorySummaryStats(current.elements)
+            .coveredOrEstimateCount,
+        });
+      }
+      trackEvent('bullets_generated');
+    }
+
     updateProject((prev) => {
       const bullets = prev.bulletsSeeded
         ? prev.bullets
@@ -286,6 +325,7 @@ export default function App() {
   };
 
   const handleSaveThisProject = async () => {
+    trackEvent('save_clicked', { signed_in: Boolean(user) });
     setSaveError(null);
     if (!user) {
       window.localStorage.setItem(PENDING_SAVE_STORAGE_KEY, '1');
@@ -315,6 +355,7 @@ export default function App() {
     if (supabase) {
       await supabase.auth.signOut();
     }
+    resetAnalytics();
     setUser(null);
     setExperiences([]);
     setJustSavedTitle(null);

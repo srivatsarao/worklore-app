@@ -57,6 +57,10 @@ export function PrivacyModal({ open, onClose }: PrivacyModalProps) {
             experiences” with one confirmation. If you join the Pro waitlist,
             we store only your email address to notify you at launch.
           </p>
+          <p>
+            We use PostHog (EU) for anonymous usage analytics. It never records
+            what you type.
+          </p>
         </div>
 
         <div className="mt-6 flex justify-end">

@@ -115,7 +115,11 @@ export function StartScreen({
           names private.
         </p>
 
-        <form onSubmit={handleSubmit} noValidate className="mt-7 space-y-6">
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="ph-no-capture mt-7 space-y-6"
+        >
           {/* Project Title */}
           <div>
             <label

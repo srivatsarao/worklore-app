@@ -6,6 +6,7 @@ import {
   Send,
   SlidersHorizontal,
 } from 'lucide-react';
+import { trackEvent } from '../lib/analytics';
 import {
   ChatMessage,
   ElementKey,
@@ -295,11 +296,37 @@ export function InterviewScreen({
       }
     }
 
-    if (
+    const didRecover =
       prevEl.status === 'missing' &&
-      (nextStatus === 'covered' || nextStatus === 'estimate')
-    ) {
+      (nextStatus === 'covered' || nextStatus === 'estimate');
+
+    if (didRecover) {
       setRecoveredNotice({ key: def.key, label: def.shortLabel });
+    }
+
+    const updatedElements = {
+      ...project.elements,
+      [def.key]: {
+        ...project.elements[def.key],
+        answerText: combinedText,
+        status: nextStatus,
+        followUpCount: nextFollowUpCount,
+        isEstimateFlagged,
+        skippedOrNotSure: false,
+      },
+    };
+
+    trackEvent('question_answered', { element: def.key, status: nextStatus });
+    if (nextFollowUpPrompt) {
+      trackEvent('followup_asked', { element: def.key, source: 'rules' });
+    }
+    if (didRecover) {
+      trackEvent('detail_recovered', { element: def.key });
+    }
+    if (nextIndex >= ELEMENT_DEFINITIONS.length) {
+      trackEvent('record_completed', {
+        story_strength: getStorySummaryStats(updatedElements).coveredOrEstimateCount,
+      });
     }
 
     onUpdateProject((prev) => ({
@@ -475,6 +502,36 @@ export function InterviewScreen({
         }
       }
 
+      const updatedElements = {
+        ...project.elements,
+        [def.key]: {
+          ...project.elements[def.key],
+          answerText: combinedText,
+          status: resolvedStatus,
+          followUpCount: nextFollowUpCount,
+          isEstimateFlagged,
+          skippedOrNotSure: skippedOrNotSure && !combinedText.trim(),
+        },
+      };
+
+      if (!skippedOrNotSure) {
+        trackEvent('question_answered', {
+          element: def.key,
+          status: resolvedStatus,
+        });
+      }
+      if (shouldAskFollowUp && followUpText) {
+        trackEvent('followup_asked', { element: def.key, source: 'ai' });
+      }
+      if (didRecover) {
+        trackEvent('detail_recovered', { element: def.key });
+      }
+      if (nextIndex >= ELEMENT_DEFINITIONS.length) {
+        trackEvent('record_completed', {
+          story_strength: getStorySummaryStats(updatedElements).coveredOrEstimateCount,
+        });
+      }
+
       onUpdateProject((prev) => ({
         ...prev,
         currentElementIndex: nextIndex,
@@ -492,6 +549,14 @@ export function InterviewScreen({
         },
         messages: [...prev.messages, ...newMessages],
       }));
+    } catch (err) {
+      const reason =
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError')
+          ? 'timeout'
+          : 'error';
+      trackEvent('ai_fallback_used', { reason });
+      throw err;
     } finally {
       window.clearTimeout(timeoutId);
     }
@@ -590,6 +655,7 @@ export function InterviewScreen({
     }
 
     if (chip === 'Not sure') {
+      trackEvent('question_skipped', { element: def.key });
       const chipMsg: ChatMessage = {
         id: makeId('msg'),
         sender: 'user',
@@ -618,6 +684,8 @@ export function InterviewScreen({
         setIsThinking(false);
         // Fall through to deterministic "Not sure" fallback below
       }
+    } else {
+      trackEvent('question_skipped', { element: def.key });
     }
 
     // "Skip" (or fallback for "Not sure")
@@ -666,6 +734,21 @@ export function InterviewScreen({
       prevEl.isEstimateFlagged,
       true,
     );
+
+    const updatedElements = {
+      ...project.elements,
+      [def.key]: {
+        ...project.elements[def.key],
+        status: updatedStatus,
+        skippedOrNotSure: true,
+      },
+    };
+
+    if (nextIndex >= ELEMENT_DEFINITIONS.length) {
+      trackEvent('record_completed', {
+        story_strength: getStorySummaryStats(updatedElements).coveredOrEstimateCount,
+      });
+    }
 
     onUpdateProject((prev) => ({
       ...prev,
@@ -856,7 +939,7 @@ export function InterviewScreen({
           {/* Center: Calm Conversational Interview Column */}
           <section
             aria-label="Project interview"
-            className="mx-auto flex min-h-[calc(100vh-11rem)] w-full max-w-2xl flex-col"
+            className="ph-no-capture mx-auto flex min-h-[calc(100vh-11rem)] w-full max-w-2xl flex-col"
           >
             {/* Project Context Header */}
             <div className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-[#EADFE3] pb-5">

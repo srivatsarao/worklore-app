@@ -14,6 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { trackEvent } from '../lib/analytics';
 import {
   ACTION_VERBS,
   ActionVerb,
@@ -69,6 +70,19 @@ export function ReviewScreen({
   const storyRefs = useRef<Partial<Record<ElementKey, HTMLDivElement | null>>>(
     {},
   );
+  const bulletFieldStartRef = useRef<Record<string, string>>({});
+
+  const handleFieldFocus = (fieldKey: string, initialValue: string) => {
+    bulletFieldStartRef.current[fieldKey] = initialValue;
+  };
+
+  const handleFieldBlur = (fieldKey: string, currentValue: string) => {
+    const startValue = bulletFieldStartRef.current[fieldKey];
+    delete bulletFieldStartRef.current[fieldKey];
+    if (startValue !== undefined && startValue !== currentValue) {
+      trackEvent('bullet_edited');
+    }
+  };
 
   useEffect(() => {
     if (!highlightedKey) return;
@@ -243,7 +257,13 @@ export function ReviewScreen({
           sources: Array.isArray(data.sources) ? data.sources : [],
         },
       }));
-    } catch {
+    } catch (err) {
+      const reason =
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError')
+          ? 'timeout'
+          : 'error';
+      trackEvent('ai_fallback_used', { reason });
       setSuggestionNotices((prev) => ({
         ...prev,
         [bullet.id]:
@@ -258,6 +278,7 @@ export function ReviewScreen({
   const handleAcceptSuggestion = (bulletId: string) => {
     const suggestion = pendingSuggestions[bulletId];
     if (!suggestion) return;
+    trackEvent('bullet_edited');
     updateBullet(bulletId, {
       acceptedBullet: suggestion.bullet,
       acceptedSources: suggestion.sources,
@@ -283,6 +304,7 @@ export function ReviewScreen({
 
     const currentId = activeBullets[activeIdx].id;
     const targetId = activeBullets[targetActiveIdx].id;
+    trackEvent('bullet_edited');
 
     onUpdateProject((prev) => {
       const next = [...prev.bullets];
@@ -298,6 +320,7 @@ export function ReviewScreen({
 
   const removeBullet = (id: string) => {
     if (activeBullets.length <= 1) return;
+    trackEvent('bullet_edited');
     onUpdateProject((prev) => ({
       ...prev,
       bullets: prev.bullets.map((b) =>
@@ -309,6 +332,7 @@ export function ReviewScreen({
   const restoreBulletSlot = () => {
     const firstInactive = inactiveBullets[0];
     if (!firstInactive) return;
+    trackEvent('bullet_edited');
     onUpdateProject((prev) => ({
       ...prev,
       bullets: prev.bullets.map((b) =>
@@ -334,6 +358,7 @@ export function ReviewScreen({
     try {
       await navigator.clipboard.writeText(textToCopy);
       setCopied(true);
+      trackEvent('bullets_copied');
     } catch {
       // Fallback for restricted clipboard environments
       const textarea = document.createElement('textarea');
@@ -345,6 +370,7 @@ export function ReviewScreen({
       document.execCommand('copy');
       document.body.removeChild(textarea);
       setCopied(true);
+      trackEvent('bullets_copied');
     }
   };
 
@@ -353,7 +379,7 @@ export function ReviewScreen({
   const resultIsEstimateInStory = project.elements.result.status === 'estimate';
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-8 sm:py-12">
+    <main className="ph-no-capture mx-auto max-w-6xl px-4 py-8 sm:px-8 sm:py-12">
       {/* Page Title & Action Header */}
       <div className="flex flex-col justify-between gap-4 border-b border-[#EADFE3] pb-6 sm:flex-row sm:items-end">
         <div>
@@ -573,12 +599,13 @@ export function ReviewScreen({
                       <span>Using accepted wording</span>
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          trackEvent('bullet_edited');
                           updateBullet(bullet.id, {
                             acceptedBullet: null,
                             acceptedSources: undefined,
-                          })
-                        }
+                          });
+                        }}
                         className="font-medium text-[#5B2147] underline underline-offset-4 hover:text-[#4A1A3A] cursor-pointer"
                       >
                         Revert to template
@@ -643,11 +670,12 @@ export function ReviewScreen({
                     <select
                       id={`verb-${bullet.id}`}
                       value={bullet.verb}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        trackEvent('bullet_edited');
                         updateBullet(bullet.id, {
                           verb: e.target.value as ActionVerb,
-                        })
-                      }
+                        });
+                      }}
                       className="mt-1.5 w-full rounded-[10px] border border-[#EADFE3] bg-white px-3 py-2 text-sm text-[#2A1A24] focus:border-[#5B2147]"
                     >
                       {ACTION_VERBS.map((verb) => (
@@ -669,6 +697,12 @@ export function ReviewScreen({
                       id={`what-${bullet.id}`}
                       type="text"
                       value={bullet.what}
+                      onFocus={() =>
+                        handleFieldFocus(`${bullet.id}:what`, bullet.what)
+                      }
+                      onBlur={(e) =>
+                        handleFieldBlur(`${bullet.id}:what`, e.target.value)
+                      }
                       onChange={(e) =>
                         updateBullet(bullet.id, { what: e.target.value })
                       }
@@ -688,6 +722,12 @@ export function ReviewScreen({
                       id={`how-${bullet.id}`}
                       type="text"
                       value={bullet.how}
+                      onFocus={() =>
+                        handleFieldFocus(`${bullet.id}:how`, bullet.how)
+                      }
+                      onBlur={(e) =>
+                        handleFieldBlur(`${bullet.id}:how`, e.target.value)
+                      }
                       onChange={(e) =>
                         updateBullet(bullet.id, { how: e.target.value })
                       }
@@ -707,6 +747,12 @@ export function ReviewScreen({
                       id={`result-${bullet.id}`}
                       type="text"
                       value={bullet.result}
+                      onFocus={() =>
+                        handleFieldFocus(`${bullet.id}:result`, bullet.result)
+                      }
+                      onBlur={(e) =>
+                        handleFieldBlur(`${bullet.id}:result`, e.target.value)
+                      }
                       onChange={(e) =>
                         updateBullet(bullet.id, { result: e.target.value })
                       }

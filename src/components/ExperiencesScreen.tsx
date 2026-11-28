@@ -8,6 +8,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { trackEvent } from '../lib/analytics';
 import { SavedExperienceRecord } from '../types/worklore';
 import { joinProWaitlist } from '../utils/experienceStorage';
 import { composeBulletParts } from '../utils/workloreEngine';
@@ -75,6 +76,7 @@ export function ExperiencesScreen({
       document.body.removeChild(textarea);
     }
     setCopiedId(record.id);
+    trackEvent('bullets_copied');
     window.setTimeout(() => {
       setCopiedId((prev) => (prev === record.id ? null : prev));
     }, 2500);
@@ -116,6 +118,9 @@ export function ExperiencesScreen({
         waitlistEmail,
         'experiences_limit',
       );
+      if (!alreadyJoined) {
+        trackEvent('waitlist_joined');
+      }
       setWaitlistSuccessMessage(
         alreadyJoined
           ? "You're already on the list."
@@ -140,7 +145,7 @@ export function ExperiencesScreen({
       {justSavedTitle && (
         <div
           role="status"
-          className="mb-8 flex flex-col justify-between gap-4 rounded-[16px] border border-[#EADFE3] bg-[#FBF7F4] p-5 sm:flex-row sm:items-center"
+          className="ph-no-capture mb-8 flex flex-col justify-between gap-4 rounded-[16px] border border-[#EADFE3] bg-[#FBF7F4] p-5 sm:flex-row sm:items-center"
         >
           <div className="flex items-start gap-3">
             <BookmarkCheck
@@ -320,7 +325,7 @@ export function ExperiencesScreen({
             </div>
           )}
 
-          <div className="mt-6 grid grid-cols-1 gap-4">
+          <div className="ph-no-capture mt-6 grid grid-cols-1 gap-4">
             {experiences.map((record) => {
               const strength = Math.max(0, Math.min(6, record.story_strength ?? 0));
               const progressPct = Math.round((strength / 6) * 100);
