@@ -2,6 +2,7 @@ import {
   GEMINI_MODEL,
   getGeminiClient,
   INTERVIEW_RESPONSE_SCHEMA,
+  logAiRequest,
   INTERVIEW_SYSTEM_INSTRUCTION,
   withTimeout,
 } from './_lib/gemini.js';
@@ -60,11 +61,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return;
   }
 
-  const ai = getGeminiClient();
-  if (!ai) {
+  const gemini = getGeminiClient();
+  if (!gemini) {
     res.status(503).json({ error: 'GEMINI_API_KEY is not configured' });
     return;
   }
+  const { ai, observabilityContext, posthog } = gemini;
+  const requestStartedAt = Date.now();
+  let outcome: 'succeeded' | 'failed' = 'failed';
 
   const followUpCount =
     typeof body.followUpCount === 'number' && Number.isFinite(body.followUpCount)
@@ -103,6 +107,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           responseMimeType: 'application/json',
           responseSchema: INTERVIEW_RESPONSE_SCHEMA,
         },
+        ...observabilityContext,
       }),
     );
 
@@ -145,9 +150,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       reason: typeof parsed.reason === 'string' ? parsed.reason.trim() : '',
     };
 
+    outcome = 'succeeded';
     res.status(200).json(normalized);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Gemini request failed';
     res.status(504).json({ error: message });
+  } finally {
+    logAiRequest(posthog, 'interview', outcome, Date.now() - requestStartedAt);
+    await posthog?.shutdown(3000).catch(() => {});
   }
 }

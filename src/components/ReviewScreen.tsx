@@ -29,6 +29,7 @@ import {
   evaluateElementStatus,
   hasEstimateWording,
 } from '../utils/workloreEngine';
+import posthog from '../lib/posthog';
 import { MaskedText } from './MaskedText';
 import { StatusIndicator } from './StatusIndicator';
 
@@ -243,6 +244,9 @@ export function ReviewScreen({
           sources: Array.isArray(data.sources) ? data.sources : [],
         },
       }));
+      posthog.capture('bullet_wording_suggested', {
+        has_result_context: Boolean(maskedAnswers.result),
+      });
     } catch {
       setSuggestionNotices((prev) => ({
         ...prev,
@@ -262,6 +266,7 @@ export function ReviewScreen({
       acceptedBullet: suggestion.bullet,
       acceptedSources: suggestion.sources,
     });
+    posthog.capture('bullet_wording_accepted');
     setPendingSuggestions((prev) => {
       const next = { ...prev };
       delete next[bulletId];
@@ -334,6 +339,9 @@ export function ReviewScreen({
     try {
       await navigator.clipboard.writeText(textToCopy);
       setCopied(true);
+      posthog.capture('bullets_copied', {
+        bullet_count: approvedPlainBullets.length,
+      });
     } catch {
       // Fallback for restricted clipboard environments
       const textarea = document.createElement('textarea');
@@ -345,6 +353,9 @@ export function ReviewScreen({
       document.execCommand('copy');
       document.body.removeChild(textarea);
       setCopied(true);
+      posthog.capture('bullets_copied', {
+        bullet_count: approvedPlainBullets.length,
+      });
     }
   };
 
