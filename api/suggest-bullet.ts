@@ -4,7 +4,7 @@ import {
   SUGGEST_BULLET_RESPONSE_SCHEMA,
   SUGGEST_BULLET_SYSTEM_INSTRUCTION,
   withTimeout,
-} from './_lib/gemini';
+} from './_lib/gemini.js';
 
 interface ApiRequest {
   method?: string;
