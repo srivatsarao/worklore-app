@@ -1,0 +1,6 @@
+{
+  "name": "Worklore",
+  "description": "Rebuild one past project in 15 minutes and turn your own answers into resume bullets that show real results.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
