@@ -25,7 +25,7 @@ export const ELEMENT_DEFINITIONS: ElementDefinition[] = [
     shortLabel: 'Goal',
     question:
       "Let's start with the big picture. What was this project trying to achieve? Who asked for it, and why then?",
-    placeholder: 'e.g. Leadership wanted to cut onboarding drop-off before Q3...',
+    placeholder: 'Leadership wanted to cut onboarding drop-off before Q3...',
   },
   {
     key: 'problem',
@@ -33,7 +33,7 @@ export const ELEMENT_DEFINITIONS: ElementDefinition[] = [
     shortLabel: 'Problem',
     question:
       "What wasn't working before you started? Who felt it, and how did you know?",
-    placeholder: 'e.g. Support teams were logging 40+ tickets a week because...',
+    placeholder: 'Support teams were logging 40+ tickets a week because...',
   },
   {
     key: 'role',
@@ -41,7 +41,7 @@ export const ELEMENT_DEFINITIONS: ElementDefinition[] = [
     shortLabel: 'Your role',
     question:
       'Which part was yours? Who else was involved, and what did you own from start to finish?',
-    placeholder: 'e.g. I partnered with two designers and owned the API rollout...',
+    placeholder: 'I partnered with two designers and owned the API rollout...',
   },
   {
     key: 'decisions',
@@ -49,7 +49,7 @@ export const ELEMENT_DEFINITIONS: ElementDefinition[] = [
     shortLabel: 'Decisions',
     question:
       'Think of one call you made or pushed for. What were the other options, and why did you go this way?',
-    placeholder: 'e.g. We chose a phased CSV import instead of a full sync because...',
+    placeholder: 'We chose a phased CSV import instead of a full sync because...',
   },
   {
     key: 'actions',
@@ -57,7 +57,7 @@ export const ELEMENT_DEFINITIONS: ElementDefinition[] = [
     shortLabel: 'What you did',
     question:
       'Walk me through what you actually did, step by step. Rough order is fine.',
-    placeholder: 'e.g. First I interviewed five account managers, then mapped...',
+    placeholder: 'First I interviewed five account managers, then mapped...',
   },
   {
     key: 'result',
@@ -65,7 +65,7 @@ export const ELEMENT_DEFINITIONS: ElementDefinition[] = [
     shortLabel: 'Result',
     question:
       'What changed after it went live? Users, time saved, errors, adoption, money: anything. A rough number or a before-and-after works.',
-    placeholder: 'e.g. Weekly manual checks dropped from 6 hours to 45 minutes...',
+    placeholder: 'Weekly manual checks dropped from 6 hours to 45 minutes...',
   },
 ];
 

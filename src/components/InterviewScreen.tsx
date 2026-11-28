@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  KeyboardEvent,
+} from 'react';
 import {
   ArrowRight,
   ChevronDown,
@@ -28,8 +34,29 @@ import {
   persistInterviewScrollY,
   RESULT_ESTIMATE_PROMPT,
 } from '../utils/workloreEngine';
+import { InterviewTour, TourStep } from './InterviewTour';
 import { MaskedText } from './MaskedText';
 import { StatusIndicator } from './StatusIndicator';
+
+const TOUR_SEEN_KEY = 'tour_seen';
+
+const CHIP_META: Record<
+  'Not sure' | 'Estimate' | 'Skip',
+  { id: string; hint: string }
+> = {
+  'Not sure': {
+    id: 'chip-hint-not-sure',
+    hint: 'Move on. This part stays missing.',
+  },
+  Estimate: {
+    id: 'chip-hint-estimate',
+    hint: "Give a rough number, like 'about 20%'.",
+  },
+  Skip: {
+    id: 'chip-hint-skip',
+    hint: 'Come back to this later.',
+  },
+};
 
 interface InterviewScreenProps {
   project: WorkloreProject;
@@ -52,8 +79,22 @@ export function InterviewScreen({
     label: string;
   } | null>(null);
 
+  const [hoveredChip, setHoveredChip] = useState<
+    'Not sure' | 'Estimate' | 'Skip' | null
+  >(null);
+  const [focusedChip, setFocusedChip] = useState<
+    'Not sure' | 'Estimate' | 'Skip' | null
+  >(null);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourStep, setTourStep] = useState<TourStep>(1);
+
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const questionTargetRef = useRef<HTMLDivElement | null>(null);
+  const composerTargetRef = useRef<HTMLDivElement | null>(null);
+  const desktopPanelTargetRef = useRef<HTMLElement | null>(null);
+  const mobilePanelTargetRef = useRef<HTMLDivElement | null>(null);
+  const tourAutoCheckedRef = useRef<boolean>(false);
   const previousMessageCountRef = useRef<number>(project.messages.length);
   const isRestoringScrollRef = useRef<boolean>(false);
 
@@ -155,6 +196,75 @@ export function InterviewScreen({
     }, 3500);
     return () => window.clearTimeout(timer);
   }, [recoveredNotice]);
+
+  // Auto-open the 3-step tour once on first visit after the first question appears
+  useEffect(() => {
+    if (tourAutoCheckedRef.current) return;
+    const hasFirstQuestion = project.messages.some(
+      (m) => m.sender === 'interviewer',
+    );
+    if (!hasFirstQuestion) return;
+    tourAutoCheckedRef.current = true;
+
+    try {
+      if (window.localStorage.getItem(TOUR_SEEN_KEY)) {
+        return;
+      }
+      window.localStorage.setItem(TOUR_SEEN_KEY, '1');
+    } catch {
+      // Continue if storage is restricted
+    }
+
+    setTourStep(1);
+    setTourOpen(true);
+    trackEvent('tour_started');
+    trackEvent('tour_step_viewed', { step: 1 });
+  }, [project.messages]);
+
+  const getTourTargetElement = useCallback((step: TourStep): HTMLElement | null => {
+    if (step === 1) {
+      return questionTargetRef.current;
+    }
+    if (step === 2) {
+      return composerTargetRef.current;
+    }
+    const desktopEl = desktopPanelTargetRef.current;
+    if (desktopEl && desktopEl.getBoundingClientRect().width > 0) {
+      return desktopEl;
+    }
+    return mobilePanelTargetRef.current;
+  }, []);
+
+  const handleReplayTour = () => {
+    try {
+      window.localStorage.setItem(TOUR_SEEN_KEY, '1');
+    } catch {
+      // Ignore
+    }
+    setMobilePanelOpen(false);
+    setTourStep(1);
+    setTourOpen(true);
+    trackEvent('tour_started');
+    trackEvent('tour_step_viewed', { step: 1 });
+  };
+
+  const handleTourNext = () => {
+    if (tourStep < 3) {
+      const next = (tourStep + 1) as TourStep;
+      setTourStep(next);
+      trackEvent('tour_step_viewed', { step: next });
+      return;
+    }
+    setTourOpen(false);
+    trackEvent('tour_completed');
+    window.setTimeout(() => inputRef.current?.focus(), 20);
+  };
+
+  const handleTourSkip = useCallback(() => {
+    setTourOpen(false);
+    trackEvent('tour_skipped', { step: tourStep });
+    window.setTimeout(() => inputRef.current?.focus(), 20);
+  }, [tourStep]);
 
   const findNextIndex = (fromIndex: number): number => {
     // Advance sequentially first; if all visited, mark completed (index = 6)
@@ -817,9 +927,9 @@ export function InterviewScreen({
                 onClick={() => handleJumpToElement(idx)}
                 className={`flex w-full items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-left text-sm transition-colors duration-150 cursor-pointer ${
                   isJustRecovered
-                    ? 'animate-recover bg-[#5B2147]/8'
+                    ? 'animate-recover bg-white ring-1 ring-[#9C8A93]'
                     : isActive
-                      ? 'bg-[#5B2147]/8 font-medium text-[#2A1A24]'
+                      ? 'bg-white ring-1 ring-[#9C8A93] font-medium text-[#2A1A24]'
                       : 'text-[#2A1A24] hover:bg-[#FBF7F4]'
                 }`}
               >
@@ -838,22 +948,8 @@ export function InterviewScreen({
         })}
       </ul>
 
-      {/* Missing Summary */}
-      <p className="border-t border-[#EADFE3] pt-3 text-xs leading-relaxed text-[#6B5560]">
-        {stats.missingNames.length > 0 ? (
-          <>
-            <span className="font-medium text-[#2A1A24]">Missing:</span>{' '}
-            {stats.missingNames.join(', ')}
-          </>
-        ) : (
-          <span className="font-medium text-[#5B2147]">
-            All 6 story elements covered.
-          </span>
-        )}
-      </p>
-
       {/* Finish Action */}
-      <div>
+      <div className="border-t border-[#EADFE3] pt-4">
         <button
           type="button"
           disabled={!stats.canFinish}
@@ -861,7 +957,7 @@ export function InterviewScreen({
           className={`inline-flex w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-medium transition-colors duration-150 whitespace-nowrap ${
             stats.canFinish
               ? 'bg-[#5B2147] text-white hover:bg-[#4A1A3A] cursor-pointer'
-              : 'bg-[#EADFE3] text-[#6B5560] cursor-not-allowed'
+              : 'bg-[#EFE6EA] text-[#7A6A72] cursor-not-allowed'
           }`}
         >
           <span>I'm done, show my bullets</span>
@@ -876,10 +972,21 @@ export function InterviewScreen({
     </div>
   );
 
+  let lastInterviewerIndex = -1;
+  for (let i = project.messages.length - 1; i >= 0; i -= 1) {
+    if (project.messages[i].sender === 'interviewer') {
+      lastInterviewerIndex = i;
+      break;
+    }
+  }
+
   return (
     <div className="min-h-[calc(100vh-3.5rem)]">
       {/* Mobile Compact Sticky Story Strength Bar (<= 15% mobile viewport) */}
-      <div className="sticky top-14 z-20 border-b border-[#EADFE3] bg-[#FBF8F3]/90 backdrop-blur-md lg:hidden">
+      <div
+        ref={mobilePanelTargetRef}
+        className="sticky top-14 z-20 border-b border-[#EADFE3] bg-[#FBF8F3]/90 backdrop-blur-md lg:hidden"
+      >
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2">
           <button
             type="button"
@@ -957,14 +1064,23 @@ export function InterviewScreen({
                   )}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={onEditSetup}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#EADFE3] bg-[#FBF8F3] px-3.5 py-1.5 text-xs font-medium text-[#2A1A24] transition-colors hover:bg-white whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5 text-[#6B5560]" aria-hidden="true" />
-                <span>Project details</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-4 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleReplayTour}
+                  className="rounded-[6px] px-1 py-1 text-xs font-medium text-[#5B2147] underline underline-offset-4 transition-colors hover:text-[#4A1A3A] focus-visible:outline-2 focus-visible:outline-[#5B2147] focus-visible:outline-offset-2 whitespace-nowrap cursor-pointer"
+                >
+                  How this works
+                </button>
+                <button
+                  type="button"
+                  onClick={onEditSetup}
+                  className="inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-[#9C8A93] bg-white px-3.5 py-1.5 text-xs font-medium text-[#3D2C36] transition-colors hover:border-[#5B2147] hover:bg-[#F4ECEF] focus-visible:outline-2 focus-visible:outline-[#5B2147] focus-visible:outline-offset-2 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#3D2C36]" aria-hidden="true" />
+                  <span>Project details</span>
+                </button>
+              </div>
             </div>
 
             {/* Chat Transcript */}
@@ -975,7 +1091,13 @@ export function InterviewScreen({
 
                 if (msg.sender === 'interviewer') {
                   return (
-                    <div key={msg.id} className="flex flex-col items-start">
+                    <div
+                      key={msg.id}
+                      ref={
+                        idx === lastInterviewerIndex ? questionTargetRef : undefined
+                      }
+                      className="flex flex-col items-start"
+                    >
                       <div className="max-w-[94%] sm:max-w-[88%]">
                         <p className="mb-2 text-xs font-medium tracking-wide text-[#6B5560]">
                           {def.label}
@@ -994,31 +1116,57 @@ export function InterviewScreen({
                       {/* Quick-reply chips under the active question */}
                       {isLastMessage && !isCompletedAll && (
                         <div
-                          className="mt-4 flex flex-wrap items-center gap-2"
+                          className="mt-4 flex flex-wrap items-center gap-2.5"
                           role="group"
                           aria-label="Quick replies"
                         >
-                          <button
-                            type="button"
-                            onClick={() => handleQuickChip('Not sure')}
-                            className="rounded-full border border-[#EADFE3] bg-[#FBF8F3] px-4 py-1.5 text-xs font-medium text-[#6B5560] transition-colors duration-150 hover:border-[#2A1A24]/30 hover:text-[#2A1A24] whitespace-nowrap cursor-pointer"
-                          >
-                            Not sure
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleQuickChip('Estimate')}
-                            className="rounded-full border border-[#EADFE3] bg-[#FBF8F3] px-4 py-1.5 text-xs font-medium text-[#B7791F] transition-colors duration-150 hover:border-[#B7791F]/50 hover:bg-[#B7791F]/5 whitespace-nowrap cursor-pointer"
-                          >
-                            Estimate
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleQuickChip('Skip')}
-                            className="rounded-full border border-[#EADFE3] bg-[#FBF8F3] px-4 py-1.5 text-xs font-medium text-[#6B5560] transition-colors duration-150 hover:border-[#2A1A24]/30 hover:text-[#2A1A24] whitespace-nowrap cursor-pointer"
-                          >
-                            Skip
-                          </button>
+                          {(['Not sure', 'Estimate', 'Skip'] as const).map(
+                            (chip) => {
+                              const meta = CHIP_META[chip];
+                              const showTooltip =
+                                hoveredChip === chip || focusedChip === chip;
+
+                              return (
+                                <div key={chip} className="relative">
+                                  <button
+                                    type="button"
+                                    aria-describedby={meta.id}
+                                    onClick={() => handleQuickChip(chip)}
+                                    onMouseEnter={() => setHoveredChip(chip)}
+                                    onMouseLeave={() =>
+                                      setHoveredChip((prev) =>
+                                        prev === chip ? null : prev,
+                                      )
+                                    }
+                                    onFocus={() => setFocusedChip(chip)}
+                                    onBlur={() =>
+                                      setFocusedChip((prev) =>
+                                        prev === chip ? null : prev,
+                                      )
+                                    }
+                                    className="inline-flex h-[40px] items-center justify-center rounded-full border-[1.5px] border-[#9C8A93] bg-[#FFFFFF] px-4 text-[15px] font-medium text-[#3D2C36] transition-colors duration-150 hover:border-[#5B2147] hover:bg-[#F4ECEF] focus-visible:outline-2 focus-visible:outline-[#5B2147] focus-visible:outline-offset-2 motion-reduce:transition-none whitespace-nowrap cursor-pointer"
+                                  >
+                                    {chip}
+                                  </button>
+                                  <span
+                                    id={meta.id}
+                                    role="tooltip"
+                                    className={
+                                      showTooltip
+                                        ? `pointer-events-none absolute top-full z-30 mt-2 w-max max-w-[240px] rounded-[8px] bg-[#2A1A24] px-3 py-1.5 text-xs font-normal leading-snug text-[#FBF7F4] shadow-[0_6px_18px_rgba(42,26,36,0.18)] ${
+                                            chip === 'Skip'
+                                              ? 'right-0 sm:left-0 sm:right-auto'
+                                              : 'left-0'
+                                          }`
+                                        : 'sr-only'
+                                    }
+                                  >
+                                    {meta.hint}
+                                  </span>
+                                </div>
+                              );
+                            },
+                          )}
                         </div>
                       )}
                     </div>
@@ -1084,7 +1232,10 @@ export function InterviewScreen({
             </div>
 
             {/* Bottom Answer Composer — Soft Rounded Bar */}
-            <div className="sticky bottom-4 mt-auto rounded-[28px] border border-[#EADFE3] bg-[#FBF8F3] px-4 py-2.5 shadow-[0_12px_32px_rgba(42,26,36,0.08)] transition-colors focus-within:border-[#5B2147]">
+            <div
+              ref={composerTargetRef}
+              className="sticky bottom-4 mt-auto rounded-[28px] border-[1.5px] border-[#9C8A93] bg-[#FBF8F3] px-4 py-2.5 shadow-[0_12px_32px_rgba(42,26,36,0.08)] transition-colors focus-within:border-[#5B2147]"
+            >
               {!isCompletedAll ? (
                 <form
                   onSubmit={(e) => {
@@ -1106,7 +1257,7 @@ export function InterviewScreen({
                       onChange={(e) => setDraft(e.target.value)}
                       onKeyDown={handleKeyDown}
                       placeholder={currentDef.placeholder}
-                      className="w-full resize-none border-0 bg-transparent px-2 py-2 text-[15px] leading-relaxed text-[#2A1A24] placeholder:text-[#A8999F] focus:outline-none disabled:opacity-60"
+                      className="w-full resize-none border-0 bg-transparent px-2 py-2 text-[15px] leading-relaxed text-[#2A1A24] placeholder:text-[#7A6A72] placeholder:opacity-100 focus:outline-none focus-visible:outline-none disabled:opacity-60"
                     />
                   </div>
                   <button
@@ -1116,7 +1267,7 @@ export function InterviewScreen({
                     className={`mb-1 inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-5 text-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 ${
                       draft.trim() && !isThinking
                         ? 'bg-[#5B2147] text-white hover:bg-[#4A1A3A] cursor-pointer'
-                        : 'bg-[#EADFE3] text-[#6B5560] cursor-not-allowed'
+                        : 'bg-[#EFE6EA] text-[#7A6A72] cursor-not-allowed'
                     }`}
                   >
                     <span>Send</span>
@@ -1139,7 +1290,7 @@ export function InterviewScreen({
               )}
 
               {!isCompletedAll && currentElement.isEstimateFlagged && (
-                <p className="px-2 pb-1 text-[11px] text-[#B7791F]">
+                <p className="px-2 pb-1 text-[11px] text-[#8A5A12]">
                   Marked as estimate — share your rough best guess in your own words.
                 </p>
               )}
@@ -1148,6 +1299,7 @@ export function InterviewScreen({
 
           {/* Right: Sticky Frosted Story Strength Panel (Desktop) */}
           <aside
+            ref={desktopPanelTargetRef}
             aria-label="Story strength"
             className="hidden rounded-[16px] border border-[#EADFE3] bg-[#FBF8F3]/90 p-5 backdrop-blur-md lg:sticky lg:top-20 lg:block"
           >
@@ -1155,6 +1307,14 @@ export function InterviewScreen({
           </aside>
         </div>
       </main>
+
+      <InterviewTour
+        open={tourOpen}
+        step={tourStep}
+        getTargetElement={getTourTargetElement}
+        onNext={handleTourNext}
+        onSkip={handleTourSkip}
+      />
     </div>
   );
 }

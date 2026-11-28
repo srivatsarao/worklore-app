@@ -37,6 +37,14 @@ export interface AnalyticsEventMap {
   ai_fallback_used: {
     reason: 'timeout' | 'error';
   };
+  tour_started: undefined;
+  tour_step_viewed: {
+    step: 1 | 2 | 3;
+  };
+  tour_skipped: {
+    step: 1 | 2 | 3;
+  };
+  tour_completed: undefined;
 }
 
 export function initAnalytics(): void {
