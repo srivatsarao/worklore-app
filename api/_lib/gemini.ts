@@ -1,22 +1,93 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { randomUUID } from 'node:crypto';
+import { GoogleGenAI as GeminiClient, Type } from '@google/genai';
+import { GoogleGenAI as PostHogGoogleGenAI } from '@posthog/ai/gemini';
+import { PostHog } from 'posthog-node';
 
 export const GEMINI_MODEL = 'gemini-4-hydrogen';
 export const GEMINI_TIMEOUT_MS = 7500;
 
-export function getGeminiClient(): GoogleGenAI | null {
+// The API does not receive a persisted conversation identifier, so its process run is the session.
+const AI_SESSION_ID = `process-${randomUUID()}`;
+
+function getPostHogClient(): PostHog | null {
+  const apiKey = process.env.VITE_POSTHOG_KEY?.trim();
+  const host = process.env.VITE_POSTHOG_HOST?.trim();
+
+  if (!apiKey || !host) {
+    if (process.env.NODE_ENV !== 'production') {
+      if (!apiKey) {
+        console.warn(
+          'VITE_POSTHOG_KEY variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once VITE_POSTHOG_KEY is configured',
+        );
+      }
+      if (!host) {
+        console.warn(
+          'VITE_POSTHOG_HOST variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once VITE_POSTHOG_HOST is configured',
+        );
+      }
+    }
+    return null;
+  }
+
+  return new PostHog(apiKey, {
+    host,
+    privacyMode: false,
+    logs: {
+      serviceName: 'worklore-api',
+      environment: process.env.NODE_ENV ?? 'development',
+    },
+    flushAt: 1,
+    flushInterval: 0,
+    requestTimeout: 2000,
+    fetchRetryCount: 0,
+  });
+}
+
+export function logAiRequest(
+  posthog: PostHog | null,
+  route: 'interview' | 'suggest_bullet',
+  outcome: 'succeeded' | 'failed',
+  durationMs: number,
+): void {
+  const attributes = {
+    route,
+    outcome,
+    duration_ms: durationMs,
+  };
+
+  if (outcome === 'succeeded') {
+    posthog?.logger.info('worklore AI request completed', attributes);
+  } else {
+    posthog?.logger.error('worklore AI request completed', attributes);
+  }
+}
+
+export function getGeminiClient() {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     return null;
   }
 
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
+  const httpOptions = {
+    headers: {
+      'User-Agent': 'aistudio-build',
     },
-  });
+  };
+  const posthog = getPostHogClient();
+  const ai = posthog
+    ? new PostHogGoogleGenAI({ apiKey, httpOptions, posthog })
+    : new GeminiClient({ apiKey, httpOptions });
+
+  return {
+    ai,
+    posthog,
+    observabilityContext: posthog
+      ? {
+          posthogTraceId: randomUUID(),
+          posthogProperties: { $ai_session_id: AI_SESSION_ID },
+        }
+      : {},
+  };
 }
 
 export async function withTimeout<T>(

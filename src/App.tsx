@@ -9,6 +9,7 @@ import { InterviewScreen } from './components/InterviewScreen';
 import { PrivacyModal } from './components/PrivacyModal';
 import { ReviewScreen } from './components/ReviewScreen';
 import { StartScreen } from './components/StartScreen';
+import posthog from './lib/posthog';
 import { supabase } from './lib/supabase';
 import {
   HiddenNameRule,
@@ -66,6 +67,7 @@ function markUserMigrated(userId: string): void {
 export default function App() {
   const [project, setProject] = useState<WorkloreProject>(() => loadProject());
   const projectRef = useRef<WorkloreProject>(project);
+  const identifiedUserIdRef = useRef<string | null>(null);
   projectRef.current = project;
 
   const [user, setUser] = useState<User | null>(null);
@@ -110,6 +112,13 @@ export default function App() {
     }
   }, []);
 
+  const resetPostHogIdentity = () => {
+    if (identifiedUserIdRef.current) {
+      posthog.reset();
+      identifiedUserIdRef.current = null;
+    }
+  };
+
   const performSaveToCloud = useCallback(
     async (userId: string, navigateToExperiences: boolean) => {
       const current = projectRef.current;
@@ -127,6 +136,9 @@ export default function App() {
           setJustSavedTitle(saved.project_name);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
+        posthog.capture('project_saved', {
+          was_existing_project: Boolean(current.cloudId),
+        });
         await refreshExperiences(userId);
       } catch (err) {
         setSaveError(
@@ -144,6 +156,20 @@ export default function App() {
     if (!supabase) return;
 
     const handleAuthenticatedUser = async (activeUser: User) => {
+      if (
+        identifiedUserIdRef.current &&
+        identifiedUserIdRef.current !== activeUser.id
+      ) {
+        resetPostHogIdentity();
+      }
+      if (identifiedUserIdRef.current !== activeUser.id) {
+        posthog.identify(
+          activeUser.id,
+          activeUser.email ? { email: activeUser.email } : undefined,
+        );
+        identifiedUserIdRef.current = activeUser.id;
+      }
+
       setUser(activeUser);
       const pendingSave =
         window.localStorage.getItem(PENDING_SAVE_STORAGE_KEY) === '1';
@@ -184,6 +210,7 @@ export default function App() {
         if (session?.user) {
           void handleAuthenticatedUser(session.user);
         } else {
+          resetPostHogIdentity();
           setUser(null);
           setExperiences([]);
         }
@@ -247,6 +274,16 @@ export default function App() {
     if (!hasExistingInterview) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+    const hiddenNameRuleCount = data.hiddenNames.filter(
+      (rule) => rule.original.trim() || rule.replacement.trim(),
+    ).length;
+    const projectStartAttributes = {
+      has_pasted_notes: Boolean(data.pastedNotes),
+      hidden_name_rule_count: hiddenNameRuleCount,
+      resumed_interview: hasExistingInterview,
+    };
+    posthog.capture('project_started', projectStartAttributes);
+    posthog.logger.info('worklore interview started', projectStartAttributes);
   };
 
   const handleFinishToReview = () => {
@@ -261,6 +298,8 @@ export default function App() {
         bulletsSeeded: true,
       };
     });
+    posthog.capture('interview_completed');
+    posthog.logger.info('worklore interview completed');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -329,6 +368,7 @@ export default function App() {
 
   const handleSignOut = async () => {
     window.localStorage.removeItem(PENDING_SAVE_STORAGE_KEY);
+    resetPostHogIdentity();
     if (supabase) {
       await supabase.auth.signOut();
     }
@@ -350,6 +390,7 @@ export default function App() {
   const handleDeleteExperience = async (experienceId: string) => {
     if (!user) return;
     await deleteExperienceFromCloud(user.id, experienceId);
+    posthog.capture('experience_deleted');
     setExperiences((prev) => prev.filter((item) => item.id !== experienceId));
     if (project.cloudId === experienceId) {
       setProject((prev) => ({ ...prev, cloudId: null }));

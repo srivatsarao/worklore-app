@@ -27,6 +27,7 @@ import {
   persistInterviewScrollY,
   RESULT_ESTIMATE_PROMPT,
 } from '../utils/workloreEngine';
+import posthog from '../lib/posthog';
 import { MaskedText } from './MaskedText';
 import { StatusIndicator } from './StatusIndicator';
 
@@ -512,6 +513,11 @@ export function InterviewScreen({
     const isEstimateFlagged =
       prevEl.isEstimateFlagged || forceEstimate || hasEstimateWording(trimmed);
 
+    posthog.capture('interview_answer_submitted', {
+      element_key: def.key,
+      is_estimate: isEstimateFlagged,
+    });
+
     const userMessage: ChatMessage = {
       id: makeId('msg'),
       sender: 'user',
@@ -590,6 +596,10 @@ export function InterviewScreen({
     }
 
     if (chip === 'Not sure') {
+      posthog.capture('interview_element_skipped', {
+        element_key: def.key,
+        response_type: 'not_sure',
+      });
       const chipMsg: ChatMessage = {
         id: makeId('msg'),
         sender: 'user',
@@ -621,6 +631,12 @@ export function InterviewScreen({
     }
 
     // "Skip" (or fallback for "Not sure")
+    if (chip === 'Skip') {
+      posthog.capture('interview_element_skipped', {
+        element_key: def.key,
+        response_type: 'skip',
+      });
+    }
     const nextIndex = findNextIndex(activeIndex);
     const ackText =
       chip === 'Not sure'

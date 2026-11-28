@@ -1,6 +1,7 @@
 import {
   GEMINI_MODEL,
   getGeminiClient,
+  logAiRequest,
   SUGGEST_BULLET_RESPONSE_SCHEMA,
   SUGGEST_BULLET_SYSTEM_INSTRUCTION,
   withTimeout,
@@ -48,11 +49,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return;
   }
 
-  const ai = getGeminiClient();
-  if (!ai) {
+  const gemini = getGeminiClient();
+  if (!gemini) {
     res.status(503).json({ error: 'GEMINI_API_KEY is not configured' });
     return;
   }
+  const { ai, observabilityContext, posthog } = gemini;
+  const requestStartedAt = Date.now();
+  let outcome: 'succeeded' | 'failed' = 'failed';
 
   const { answers } = body;
   const prompt = [
@@ -83,6 +87,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           responseMimeType: 'application/json',
           responseSchema: SUGGEST_BULLET_RESPONSE_SCHEMA,
         },
+        ...observabilityContext,
       }),
     );
 
@@ -102,6 +107,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       ? parsed.sources.filter((s): s is string => typeof s === 'string')
       : [];
 
+    outcome = 'succeeded';
     res.status(200).json({
       bullet: parsed.bullet.trim(),
       sources: validSources,
@@ -109,5 +115,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Gemini request failed';
     res.status(504).json({ error: message });
+  } finally {
+    logAiRequest(posthog, 'suggest_bullet', outcome, Date.now() - requestStartedAt);
+    await posthog?.shutdown(3000).catch(() => {});
   }
 }
