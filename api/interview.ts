@@ -4,7 +4,7 @@ import {
   INTERVIEW_RESPONSE_SCHEMA,
   INTERVIEW_SYSTEM_INSTRUCTION,
   withTimeout,
-} from './_lib/gemini';
+} from './_lib/gemini.js';
 
 interface ApiRequest {
   method?: string;
