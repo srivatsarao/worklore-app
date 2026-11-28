@@ -44,3 +44,23 @@ create policy "Users can delete own experiences"
   on public.experiences
   for delete
   using (auth.uid() = user_id);
+
+-- Waitlist table for Pro early access signups
+create table if not exists public.waitlist (
+  id uuid primary key default gen_random_uuid(),
+  email text not null,
+  source text not null default 'pricing',
+  created_at timestamptz not null default now()
+);
+
+alter table public.waitlist enable row level security;
+
+revoke all on public.waitlist from anon, authenticated;
+grant insert on public.waitlist to anon, authenticated;
+
+create policy "Anyone can join the waitlist"
+  on public.waitlist
+  for insert
+  to anon, authenticated
+  with check (length(trim(email)) > 3);
+

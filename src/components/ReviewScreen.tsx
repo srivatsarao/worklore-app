@@ -391,7 +391,7 @@ export function ReviewScreen({
           >
             {copied ? (
               <>
-                <Check className="h-4 w-4 text-[#2F7D5B]" aria-hidden="true" />
+                <Check className="h-4 w-4 text-[#5B2147]" aria-hidden="true" />
                 <span>Copied</span>
               </>
             ) : (
@@ -787,7 +787,7 @@ export function ReviewScreen({
               >
                 {copied ? (
                   <>
-                    <Check className="h-4 w-4 text-[#2F7D5B]" aria-hidden="true" />
+                    <Check className="h-4 w-4 text-[#5B2147]" aria-hidden="true" />
                     <span>Copied</span>
                   </>
                 ) : (

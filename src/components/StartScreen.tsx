@@ -307,6 +307,11 @@ export function StartScreen({
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Add another name</span>
             </button>
+
+            <p className="mt-2.5 text-xs leading-relaxed text-[#6B5560]">
+              Don&apos;t paste confidential documents. Names you list are hidden
+              automatically.
+            </p>
           </div>
 
           <div className="border-t border-[#EADFE3] pt-6">

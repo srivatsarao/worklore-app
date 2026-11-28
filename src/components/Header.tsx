@@ -45,7 +45,7 @@ export function Header({
   }, [menuOpen]);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[#EADFE3] bg-white/70 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-[#EADFE3] bg-[#FBF7F4]/90 backdrop-blur-md">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-8">
         <button
           type="button"

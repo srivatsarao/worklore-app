@@ -54,7 +54,8 @@ export function PrivacyModal({ open, onClose }: PrivacyModalProps) {
             </strong>{' '}
             Every saved project is accessible only to your signed-in account,
             and you can permanently delete any experience from “Your
-            experiences” with one confirmation.
+            experiences” with one confirmation. If you join the Pro waitlist,
+            we store only your email address to notify you at launch.
           </p>
         </div>
 

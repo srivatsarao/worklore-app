@@ -236,7 +236,7 @@ export function AuthModal({
           )}
 
           {infoMessage && (
-            <p role="status" className="text-xs font-medium text-[#2F7D5B]">
+            <p role="status" className="text-xs font-medium text-[#5B2147]">
               {infoMessage}
             </p>
           )}
@@ -244,7 +244,7 @@ export function AuthModal({
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-[10px] bg-[#5B2147] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#4A1A3A] disabled:opacity-50 cursor-pointer"
+            className="w-full rounded-full bg-[#5B2147] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#4A1A3A] disabled:opacity-50 cursor-pointer"
           >
             {loading
               ? 'Please wait…'

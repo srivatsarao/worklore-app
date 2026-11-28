@@ -127,6 +127,37 @@ export async function deleteExperienceFromCloud(
   }
 }
 
+export async function joinProWaitlist(
+  email: string,
+  source: 'pricing_pro' | 'experiences_limit' = 'pricing_pro',
+): Promise<{ alreadyJoined: boolean }> {
+  const normalized = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
+    throw new Error('Please enter a valid email address.');
+  }
+
+  if (!supabase) {
+    throw new Error(
+      'Supabase is not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to save waitlist signups.',
+    );
+  }
+
+  // Insert only (no .select()) because waitlist RLS forbids SELECT for anon/authenticated
+  const { error } = await supabase.from('waitlist').insert({
+    email: normalized,
+    source,
+  });
+
+  if (error) {
+    if (error.code === '23505') {
+      return { alreadyJoined: true };
+    }
+    throw new Error(error.message);
+  }
+
+  return { alreadyJoined: false };
+}
+
 export function recordToWorkloreProject(
   record: SavedExperienceRecord,
 ): WorkloreProject {

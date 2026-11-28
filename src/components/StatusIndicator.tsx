@@ -9,7 +9,7 @@ interface StatusIndicatorProps {
 export function StatusIndicator({ status, compact = false }: StatusIndicatorProps) {
   if (status === 'covered') {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#2F7D5B] whitespace-nowrap shrink-0">
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#658032] whitespace-nowrap shrink-0">
         <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         {!compact && <span>Covered</span>}
       </span>

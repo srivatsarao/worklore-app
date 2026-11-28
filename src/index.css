@@ -1,63 +1,67 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Fraunces", serif;
-  --font-sans: "DM Sans", sans-serif;
+  --font-display: "Newsreader", serif;
+  --font-sans: "Schibsted Grotesk", sans-serif;
+  --font-handwriting: "Caveat", cursive;
+  --font-cursive: "Homemade Apple", cursive;
 
-  --color-paper: #F7F2EA;
-  --color-panel: #FBF8F3;
-  --color-sand: #E6D9C6;
-  --color-ink: #2A1A24;
-  --color-ink-muted: #6B5560;
+  --color-paper: #FBF7F4;
+  --color-sand: #EFE6DA;
+  --color-blush: #F9E8F2;
+  --color-soft-pink: #EDB2D4;
+  --color-berry: #8E3870;
   --color-plum: #5B2147;
   --color-plum-hover: #4A1A3A;
+  --color-aubergine: #2D0C21;
+  --color-footer: #1E0816;
+  --color-lime: #C5F666;
+  --color-leaf: #A2CC54;
+  --color-olive: #658032;
+  --color-ink: #2A1A24;
+  --color-ink-muted: #6B5560;
   --color-hairline: #EADFE3;
-  --color-covered: #2F7D5B;
+  --color-covered: #658032;
   --color-estimate: #B7791F;
   --color-missing: #A8999F;
 }
 
 @layer base {
   html {
-    background-color: #F7F2EA;
+    background-color: #FBF7F4;
     color: #2A1A24;
-    font-family: "DM Sans", sans-serif;
+    font-family: "Schibsted Grotesk", sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     scroll-behavior: smooth;
   }
 
   body {
-    background-color: #F7F2EA;
+    background-color: #FBF7F4;
     color: #2A1A24;
+    font-family: "Schibsted Grotesk", sans-serif;
     margin: 0;
     min-height: 100vh;
   }
 
   h1, h2, h3, h4, .font-display {
-    font-family: "Fraunces", serif;
-    font-variation-settings: "SOFT" 100;
+    font-family: "Newsreader", serif;
+    font-optical-sizing: auto;
   }
 
   *:focus-visible {
-    outline: 2px solid #5B2147;
+    outline: 2px solid #8E3870;
     outline-offset: 2px;
   }
 }
 
-.paper-grain {
-  opacity: 0.035;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
-  background-repeat: repeat;
-}
-
 .accent-gradient {
-  background-image: linear-gradient(90deg, #C026D3 0%, #F43F5E 100%);
+  background-image: linear-gradient(90deg, #8E3870 0%, #C14E99 100%);
 }
 
 @keyframes recoverPulse {
   0% {
-    background-color: rgba(91, 33, 71, 0.12);
+    background-color: rgba(142, 56, 112, 0.12);
   }
   100% {
     background-color: transparent;
@@ -79,7 +83,7 @@
 
 .animate-feature-progress {
   transform-origin: left center;
-  animation: featureProgress 6000ms linear forwards;
+  animation: featureProgress 7000ms linear forwards;
 }
 
 @keyframes softFadeIn {
@@ -97,6 +101,16 @@
   animation: softFadeIn 300ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+.edit-mark-stroke {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.edit-mark-revealed .edit-mark-stroke {
+  stroke-dashoffset: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -105,5 +119,9 @@
   .animate-feature-progress,
   .animate-soft-fade {
     animation: none;
+  }
+  .edit-mark-stroke {
+    stroke-dashoffset: 0;
+    transition: none;
   }
 }

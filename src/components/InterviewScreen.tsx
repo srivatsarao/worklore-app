@@ -737,7 +737,7 @@ export function InterviewScreen({
                     ? 'animate-recover bg-[#5B2147]/8'
                     : isActive
                       ? 'bg-[#5B2147]/8 font-medium text-[#2A1A24]'
-                      : 'text-[#2A1A24] hover:bg-[#F7F2EA]'
+                      : 'text-[#2A1A24] hover:bg-[#FBF7F4]'
                 }`}
               >
                 <span className="truncate">{def.label}</span>

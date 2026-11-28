@@ -8,6 +8,7 @@ import { HomepageScreen } from './components/HomepageScreen';
 import { InterviewScreen } from './components/InterviewScreen';
 import { PrivacyModal } from './components/PrivacyModal';
 import { ReviewScreen } from './components/ReviewScreen';
+import { SignInScreen } from './components/SignInScreen';
 import { StartScreen } from './components/StartScreen';
 import { supabase } from './lib/supabase';
 import {
@@ -34,34 +35,7 @@ import {
 } from './utils/workloreEngine';
 
 const PENDING_SAVE_STORAGE_KEY = 'worklore.pendingSaveAfterAuth';
-const MIGRATED_USERS_STORAGE_KEY = 'worklore.migratedUsers.v1';
-
-function hasMigratedUser(userId: string): boolean {
-  try {
-    const raw = window.localStorage.getItem(MIGRATED_USERS_STORAGE_KEY);
-    if (!raw) return false;
-    const list = JSON.parse(raw) as unknown;
-    return Array.isArray(list) && list.includes(userId);
-  } catch {
-    return false;
-  }
-}
-
-function markUserMigrated(userId: string): void {
-  try {
-    const raw = window.localStorage.getItem(MIGRATED_USERS_STORAGE_KEY);
-    const list = raw ? (JSON.parse(raw) as string[]) : [];
-    if (!Array.isArray(list)) return;
-    if (!list.includes(userId)) {
-      window.localStorage.setItem(
-        MIGRATED_USERS_STORAGE_KEY,
-        JSON.stringify([...list, userId]),
-      );
-    }
-  } catch {
-    // Ignore
-  }
-}
+const POST_AUTH_DESTINATION_KEY = 'worklore.postAuthDestination';
 
 export default function App() {
   const [project, setProject] = useState<WorkloreProject>(() => loadProject());
@@ -69,8 +43,12 @@ export default function App() {
   projectRef.current = project;
 
   const [user, setUser] = useState<User | null>(null);
+  const [signInPageOpen, setSignInPageOpen] = useState(false);
+  const signInPageOpenRef = useRef(signInPageOpen);
+  signInPageOpenRef.current = signInPageOpen;
+
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authReason, setAuthReason] = useState<'header' | 'save_project'>(
+  const [authReason, setAuthReason] = useState<'save_project' | 'header'>(
     'header',
   );
   const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
@@ -117,7 +95,6 @@ export default function App() {
       setSaveError(null);
       try {
         const saved = await saveExperienceToCloud(userId, current);
-        markUserMigrated(userId);
         setProject((prev) => ({
           ...prev,
           cloudId: saved.id,
@@ -139,7 +116,7 @@ export default function App() {
     [refreshExperiences],
   );
 
-  // Hydrate Supabase auth session and handle first-sign-in browser migration
+  // Hydrate Supabase auth session and route post-sign-in actions while preserving localStorage
   useEffect(() => {
     if (!supabase) return;
 
@@ -147,27 +124,28 @@ export default function App() {
       setUser(activeUser);
       const pendingSave =
         window.localStorage.getItem(PENDING_SAVE_STORAGE_KEY) === '1';
+      const postAuthDestination = window.localStorage.getItem(
+        POST_AUTH_DESTINATION_KEY,
+      );
 
       if (pendingSave) {
         window.localStorage.removeItem(PENDING_SAVE_STORAGE_KEY);
+        window.localStorage.removeItem(POST_AUTH_DESTINATION_KEY);
+        setAuthModalOpen(false);
+        setSignInPageOpen(false);
         await performSaveToCloud(activeUser.id, true);
         return;
       }
 
-      const current = projectRef.current;
-      const hasUnsavedBrowserProgress =
-        current.projectTitle.trim().length > 0 &&
-        current.messages.length > 0 &&
-        !current.cloudId;
-
-      if (hasUnsavedBrowserProgress && !hasMigratedUser(activeUser.id)) {
-        try {
-          const saved = await saveExperienceToCloud(activeUser.id, current);
-          markUserMigrated(activeUser.id);
-          setProject((prev) => ({ ...prev, cloudId: saved.id }));
-        } catch {
-          // Non-blocking if table isn't created yet
-        }
+      if (
+        postAuthDestination === 'experiences' ||
+        signInPageOpenRef.current
+      ) {
+        window.localStorage.removeItem(POST_AUTH_DESTINATION_KEY);
+        setSignInPageOpen(false);
+        setAuthModalOpen(false);
+        setProject((prev) => ({ ...prev, screen: 'experiences' }));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       }
 
       await refreshExperiences(activeUser.id);
@@ -199,11 +177,13 @@ export default function App() {
     project.messages.length > 0 && project.projectTitle.trim().length > 0;
 
   const handleGoHome = () => {
+    setSignInPageOpen(false);
     updateProject((prev) => ({ ...prev, screen: 'home' }));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleStartNewFromHome = () => {
+    setSignInPageOpen(false);
     if (hasResumableDraft) {
       clearProjectStorage();
       setProject({ ...createEmptyProject(), screen: 'start' });
@@ -214,6 +194,7 @@ export default function App() {
   };
 
   const handleResumeDraft = () => {
+    setSignInPageOpen(false);
     const targetScreen = project.bulletsSeeded ? 'review' : 'interview';
     updateProject((prev) => ({ ...prev, screen: targetScreen }));
     if (targetScreen !== 'interview') {
@@ -317,10 +298,11 @@ export default function App() {
 
   const handleGoExperiences = () => {
     if (!user) {
-      setAuthReason('header');
-      setAuthModalOpen(true);
+      setSignInPageOpen(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
+    setSignInPageOpen(false);
     setJustSavedTitle(null);
     updateProject((prev) => ({ ...prev, screen: 'experiences' }));
     void refreshExperiences(user.id);
@@ -329,12 +311,14 @@ export default function App() {
 
   const handleSignOut = async () => {
     window.localStorage.removeItem(PENDING_SAVE_STORAGE_KEY);
+    window.localStorage.removeItem(POST_AUTH_DESTINATION_KEY);
     if (supabase) {
       await supabase.auth.signOut();
     }
     setUser(null);
     setExperiences([]);
     setJustSavedTitle(null);
+    setSignInPageOpen(false);
     if (project.screen === 'experiences') {
       updateProject((prev) => ({ ...prev, screen: 'home' }));
     }
@@ -342,6 +326,7 @@ export default function App() {
 
   const handleContinueExperience = (record: SavedExperienceRecord) => {
     const hydrated = recordToWorkloreProject(record);
+    setSignInPageOpen(false);
     setJustSavedTitle(null);
     setProject(hydrated);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -358,32 +343,42 @@ export default function App() {
 
   const handleAuthSuccess = () => {
     setAuthModalOpen(false);
-    // onAuthStateChange handles saving if pendingSave was set, or refreshing list
+    setSignInPageOpen(false);
+    // onAuthStateChange handles saving if pendingSave was set, or navigating to experiences
   };
 
   const activeScreen =
     project.screen === 'experiences' && !user ? 'home' : project.screen;
 
   return (
-    <div className="relative flex min-h-screen flex-col bg-[#F7F2EA] text-[#2A1A24]">
-      <div
-        className="paper-grain pointer-events-none fixed inset-0 z-0"
-        aria-hidden="true"
-      />
+    <div className="relative flex min-h-screen flex-col bg-[#FBF7F4] text-[#2A1A24]">
       <Header
         userEmail={user?.email ?? null}
-        activeScreen={activeScreen}
+        activeScreen={signInPageOpen ? 'signin' : activeScreen}
         onGoHome={handleGoHome}
         onOpenSignIn={() => {
-          setAuthReason('header');
-          setAuthModalOpen(true);
+          setSignInPageOpen(true);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onGoExperiences={handleGoExperiences}
         onSignOut={() => void handleSignOut()}
       />
 
       <div className="relative z-10 flex-1">
-        {activeScreen === 'home' && (
+        {signInPageOpen && (
+          <SignInScreen
+            onBack={() => setSignInPageOpen(false)}
+            onSuccess={handleAuthSuccess}
+            onBeforeOAuthRedirect={() => {
+              window.localStorage.setItem(
+                POST_AUTH_DESTINATION_KEY,
+                'experiences',
+              );
+            }}
+          />
+        )}
+
+        {!signInPageOpen && activeScreen === 'home' && (
           <HomepageScreen
             onStartNew={handleStartNewFromHome}
             hasResumableDraft={hasResumableDraft}
@@ -393,7 +388,7 @@ export default function App() {
           />
         )}
 
-        {activeScreen === 'start' && (
+        {!signInPageOpen && activeScreen === 'start' && (
           <StartScreen
             initialTitle={project.projectTitle}
             initialRole={project.roleAtTime}
@@ -404,7 +399,7 @@ export default function App() {
           />
         )}
 
-        {activeScreen === 'interview' && (
+        {!signInPageOpen && activeScreen === 'interview' && (
           <InterviewScreen
             project={project}
             onUpdateProject={updateProject}
@@ -415,7 +410,7 @@ export default function App() {
           />
         )}
 
-        {activeScreen === 'review' && (
+        {!signInPageOpen && activeScreen === 'review' && (
           <ReviewScreen
             project={project}
             isSavingProject={isSavingProject}
@@ -430,9 +425,10 @@ export default function App() {
           />
         )}
 
-        {activeScreen === 'experiences' && user && (
+        {!signInPageOpen && activeScreen === 'experiences' && user && (
           <ExperiencesScreen
             experiences={experiences}
+            userEmail={user.email ?? null}
             loading={experiencesLoading}
             error={experiencesError}
             justSavedTitle={justSavedTitle}
