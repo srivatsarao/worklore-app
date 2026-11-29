@@ -49,11 +49,11 @@ export function HomepageScreen({
   return (
     <main>
       {/* b) Hero Section (Paper #FBF7F4) — overflow-hidden crops bottom of browser window cleanly */}
-      <section className="relative overflow-hidden bg-[#FBF7F4] lg:flex lg:min-h-[calc(100vh-57px)] lg:flex-col">
-        <div className="mx-auto w-full max-w-6xl px-4 pt-10 pb-16 sm:px-8 sm:pt-14 lg:flex lg:flex-1 lg:flex-col lg:pt-[clamp(56px,12vh,152px)] lg:pb-0">
-          <div className="grid grid-cols-1 items-start gap-10 lg:flex-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-stretch lg:gap-[clamp(64px,7vw,120px)]">
+      <section className="relative overflow-hidden bg-[#FBF7F4]">
+        <div className="mx-auto w-full max-w-6xl px-4 pt-10 pb-16 sm:px-8 sm:pt-14 lg:pt-[88px] lg:pb-0">
+          <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-[clamp(64px,7vw,120px)]">
             {/* Left: Editorial Hero Copy */}
-            <div className="flex min-w-0 flex-col justify-start pb-2 lg:pb-24">
+            <div className="flex min-w-0 flex-col justify-start pb-2 lg:pb-[72px]">
               <h1 className="font-display text-[clamp(3rem,5.2vw,4.5rem)] font-medium leading-[1.02] tracking-[-0.025em] text-[#2A1A24]">
                 <span className="sr-only">
                   Remember what you actually achieved.
@@ -112,11 +112,9 @@ export function HomepageScreen({
               </div>
             </div>
 
-            {/* Right: Scaled 760px macOS BrowserWindow shrinks proportionally inside container right edge */}
-            <div className="-mx-4 min-w-0 px-4 pt-3 -mt-3 max-h-[420px] overflow-hidden lg:relative lg:mx-0 lg:mt-0 lg:max-h-none lg:overflow-visible lg:px-0 lg:pt-0">
-              <div className="lg:absolute lg:inset-x-0 lg:top-0 lg:-bottom-6">
-                <HeroPreview fillDesktopHeight />
-              </div>
+            {/* Right: Content-sized macOS BrowserWindow — top-aligned with heading, bottom border cropped by hero edge */}
+            <div className="-mx-4 min-w-0 px-4 pt-3 -mt-3 max-h-[420px] overflow-hidden lg:mx-0 lg:mt-0 lg:-mb-[10px] lg:max-h-none lg:overflow-visible lg:px-0 lg:pt-0">
+              <HeroPreview />
             </div>
           </div>
         </div>
