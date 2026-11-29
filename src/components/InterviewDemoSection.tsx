@@ -199,8 +199,66 @@ export function InterviewDemoSection() {
     prefersReducedMotion || phase === 'bullet' || phase === 'fading';
   const isFading = !prefersReducedMotion && phase === 'fading';
 
-  const coveredCount = isRecovered ? 5 : 4;
-  const progressWidth = isRecovered ? '83.333%' : '66.667%';
+  const renderStoryStrengthRow = (recovered: boolean) => {
+    const count = recovered ? 5 : 4;
+    const width = recovered ? '83.333%' : '66.667%';
+    return (
+      <div className="mt-4 border-t border-[#EADFE3] pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex items-center gap-2.5 whitespace-nowrap">
+            <span className="font-display text-[15px] font-medium text-[#2A1A24]">
+              Story strength
+            </span>
+            <span className="font-display text-[16px] font-semibold text-[#2A1A24] tabular-nums">
+              {count} of 6
+            </span>
+          </div>
+
+          <div className="hidden h-1.5 flex-1 overflow-hidden rounded-full bg-[#EADFE3] sm:block">
+            <div
+              className="accent-gradient h-full rounded-full transition-[width] duration-500 ease-out"
+              style={{ width }}
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5 text-xs whitespace-nowrap">
+            <span className="text-[#6B5560]">Result:</span>
+            <span className="inline-flex min-w-[66px] justify-start">
+              <StatusIndicator status={recovered ? 'rough' : 'missing'} />
+            </span>
+          </div>
+        </div>
+
+        {/* Mobile progress bar */}
+        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#EADFE3] sm:hidden">
+          <div
+            className="accent-gradient h-full rounded-full transition-[width] duration-500 ease-out"
+            style={{ width }}
+          />
+        </div>
+      </div>
+    );
+  };
+
+  const renderBulletBox = (visible: boolean) => (
+    <div
+      className={`mt-4 rounded-[14px] border border-[#EADFE3] bg-[#FBF7F4] px-4 py-3.5 transition-all duration-500 ease-out ${
+        visible
+          ? 'translate-y-0 opacity-100'
+          : 'pointer-events-none translate-y-2 opacity-0'
+      }`}
+    >
+      <p className="mb-1 font-sans text-[11px] font-medium text-[#6B5560]">
+        Resume bullet
+      </p>
+      <p className="font-sans text-[14px] leading-[1.55] text-[#2A1A24]">
+        {DEMO_BULLET}
+        <span className="ml-1.5 whitespace-nowrap font-medium text-[#8A5A12]">
+          (estimate)
+        </span>
+      </p>
+    </div>
+  );
 
   return (
     <section
@@ -210,7 +268,7 @@ export function InterviewDemoSection() {
       className="bg-[#8E3870] py-[72px] md:py-[120px]"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-8">
-        <div className="grid grid-cols-1 items-center gap-10 md:grid-cols-12 md:gap-[64px]">
+        <div className="grid grid-cols-1 items-start gap-10 md:grid-cols-12 md:gap-[64px]">
           {/* Left column (5/12): Three-line heading, three check lines */}
           <div className="md:col-span-5">
             <h2
@@ -248,12 +306,7 @@ export function InterviewDemoSection() {
               onMouseLeave={() => setIsHovered(false)}
               className="rounded-[24px] bg-[#FFFFFF] p-6 text-[#2A1A24] shadow-[0_24px_60px_rgba(45,12,33,0.28)] sm:p-8"
             >
-              <div
-                aria-hidden="true"
-                className={`transition-opacity duration-[420ms] ease-out ${
-                  isFading ? 'opacity-0' : 'opacity-100'
-                }`}
-              >
+              <div aria-hidden="true">
                 {/* Card header */}
                 <div className="flex items-center justify-between gap-3 border-b border-[#EADFE3] pb-3.5">
                   <div className="min-w-0">
@@ -269,147 +322,164 @@ export function InterviewDemoSection() {
                   </span>
                 </div>
 
-                {/* Transcript stage — min-height prevents layout jump during loop */}
-                <div className="mt-5 flex min-h-[296px] flex-col justify-start space-y-4 sm:min-h-[280px]">
-                  {/* 1. Interviewer Q1 */}
-                  <div className="max-w-[92%]">
-                    <p className="mb-1 font-sans text-[11px] font-medium text-[#6B5560]">
-                      Result
-                    </p>
-                    <p className="font-display text-[17px] leading-[1.42] text-[#2A1A24] sm:text-[18px]">
-                      {visibleQ1}
-                      {!prefersReducedMotion && phase === 'q1' && (
-                        <span className="ml-0.5 inline-block h-[1em] w-[1.5px] translate-y-[2px] bg-[#8E3870]" />
-                      )}
-                    </p>
-                  </div>
-
-                  {/* 2. User A1 */}
-                  {showA1 && (
-                    <div className="flex justify-end">
-                      <div className="max-w-[82%] rounded-[18px] bg-[#EFE6DA]/75 px-4 py-2.5 font-sans text-[14px] leading-[1.5] text-[#2A1A24]">
-                        {visibleA1}
-                        {!prefersReducedMotion && phase === 'a1' && (
-                          <span className="ml-0.5 inline-block h-[1em] w-[1.5px] translate-y-[2px] bg-[#5B2147]" />
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* 3. Thinking placeholder — matches interviewer follow-up position & typography */}
-                  {showThinking && (
-                    <div className="max-w-[92%] animate-message-fade">
-                      <p className="mb-1 font-sans text-[11px] font-medium text-[#8E3870]">
-                        Follow-up · Result
-                      </p>
-                      <p className="min-h-[1.42em] font-display text-[17px] leading-[1.42] text-[#8A7480] sm:text-[18px]">
-                        <span>Thinking</span>
-                        <span className="motion-reduce:hidden">
-                          <span className="animate-thinking-dot-1">.</span>
-                          <span className="animate-thinking-dot-2">.</span>
-                          <span className="animate-thinking-dot-3">.</span>
-                        </span>
-                        <span className="hidden motion-reduce:inline">…</span>
-                        <span className="animate-cursor-blink ml-[2px] inline-block h-[1em] w-[2px] align-[-0.14em] bg-[#5B2147]" />
-                      </p>
-                    </div>
-                  )}
-
-                  {/* 4. Follow-up Q2 */}
-                  {showQ2 && (
-                    <div className="max-w-[92%]">
-                      <p className="mb-1 font-sans text-[11px] font-medium text-[#8E3870]">
-                        Follow-up · Result
-                      </p>
-                      <p className="font-display text-[17px] leading-[1.42] text-[#2A1A24] sm:text-[18px]">
-                        {visibleQ2}
-                        {!prefersReducedMotion && phase === 'q2' && (
-                          <span className="ml-0.5 inline-block h-[1em] w-[1.5px] translate-y-[2px] bg-[#8E3870]" />
-                        )}
-                      </p>
-                    </div>
-                  )}
-
-                  {/* 5 & 6. User A2 + "Result recovered" highlight */}
-                  {showA2 && (
-                    <div className="flex flex-col items-end">
-                      <div
-                        className={`max-w-[86%] rounded-[18px] px-4 py-2.5 font-sans text-[14px] leading-[1.5] text-[#2A1A24] transition-colors duration-300 ${
-                          isRecovered
-                            ? 'bg-[#F9E8F2] ring-1 ring-[#8E3870]/35'
-                            : 'bg-[#EFE6DA]/75'
-                        }`}
-                      >
-                        {visibleA2}
-                        {!prefersReducedMotion && phase === 'a2' && (
-                          <span className="ml-0.5 inline-block h-[1em] w-[1.5px] translate-y-[2px] bg-[#5B2147]" />
-                        )}
-                      </div>
-                      <div
-                        className={`mt-1.5 flex items-center gap-1 font-sans text-[11px] font-medium text-[#8E3870] transition-opacity duration-300 ${
-                          isRecovered ? 'opacity-100' : 'opacity-0'
-                        }`}
-                      >
-                        <Check className="h-3 w-3" strokeWidth={2.25} />
-                        <span>Result recovered</span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* 6. Compact Story strength row */}
-                <div className="mt-4 border-t border-[#EADFE3] pt-4">
-                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                    <div className="flex items-center gap-2.5">
-                      <span className="font-display text-[15px] font-medium text-[#2A1A24]">
-                        Story strength
-                      </span>
-                      <span className="font-display text-[16px] font-semibold text-[#2A1A24] tabular-nums">
-                        {coveredCount} of 6
-                      </span>
-                    </div>
-
-                    <div className="hidden h-1.5 flex-1 overflow-hidden rounded-full bg-[#EADFE3] sm:block">
-                      <div
-                        className="accent-gradient h-full rounded-full transition-[width] duration-500 ease-out"
-                        style={{ width: progressWidth }}
-                      />
-                    </div>
-
-                    <div className="flex items-center gap-1.5 text-xs">
-                      <span className="text-[#6B5560]">Result:</span>
-                      <StatusIndicator
-                        status={isRecovered ? 'rough' : 'missing'}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Mobile progress bar */}
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#EADFE3] sm:hidden">
+                {/* Single-cell CSS grid locking the card height to the finished state */}
+                <div className="mt-5 grid grid-cols-1">
+                  {/* Layer 1: Invisible finished-state ghost layer reserving exact height */}
+                  {!prefersReducedMotion && (
                     <div
-                      className="accent-gradient h-full rounded-full transition-[width] duration-500 ease-out"
-                      style={{ width: progressWidth }}
-                    />
-                  </div>
-                </div>
+                      aria-hidden="true"
+                      className="invisible pointer-events-none select-none flex flex-col [grid-area:1/1]"
+                    >
+                      <div className="flex-1 space-y-4">
+                        <div className="max-w-[92%]">
+                          <p className="mb-1 font-sans text-[11px] font-medium text-[#6B5560]">
+                            Result
+                          </p>
+                          <p className="font-display text-[17px] leading-[1.42] text-[#2A1A24] sm:text-[18px]">
+                            {DEMO_Q1}
+                          </p>
+                        </div>
 
-                {/* 7. Finished bullet sliding in beneath */}
-                <div
-                  className={`mt-4 rounded-[14px] border border-[#EADFE3] bg-[#FBF7F4] px-4 py-3.5 transition-all duration-500 ease-out ${
-                    showBullet
-                      ? 'translate-y-0 opacity-100'
-                      : 'pointer-events-none translate-y-2 opacity-0'
-                  }`}
-                >
-                  <p className="mb-1 font-sans text-[11px] font-medium text-[#6B5560]">
-                    Resume bullet
-                  </p>
-                  <p className="font-sans text-[14px] leading-[1.55] text-[#2A1A24]">
-                    {DEMO_BULLET}
-                    <span className="ml-1.5 whitespace-nowrap font-medium text-[#8A5A12]">
-                      (estimate)
-                    </span>
-                  </p>
+                        <div className="flex justify-end">
+                          <div className="max-w-[82%] rounded-[18px] bg-[#EFE6DA]/75 px-4 py-2.5 font-sans text-[14px] leading-[1.5] text-[#2A1A24]">
+                            {DEMO_A1}
+                          </div>
+                        </div>
+
+                        <div className="max-w-[92%]">
+                          <p className="mb-1 font-sans text-[11px] font-medium text-[#8E3870]">
+                            Follow-up · Result
+                          </p>
+                          <p className="font-display text-[17px] leading-[1.42] text-[#2A1A24] sm:text-[18px]">
+                            {DEMO_Q2}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-col items-end">
+                          <div className="max-w-[86%] rounded-[18px] bg-[#F9E8F2] px-4 py-2.5 font-sans text-[14px] leading-[1.5] text-[#2A1A24] ring-1 ring-[#8E3870]/35">
+                            {DEMO_A2}
+                          </div>
+                          <div className="mt-1.5 flex items-center gap-1 font-sans text-[11px] font-medium text-[#8E3870]">
+                            <Check className="h-3 w-3" strokeWidth={2.25} />
+                            <span>Result recovered</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div>
+                        {renderStoryStrengthRow(true)}
+                        {renderBulletBox(true)}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Layer 2: Animated layer (or sole finished state under prefers-reduced-motion) */}
+                  <div
+                    className={`flex flex-col [grid-area:1/1] transition-opacity duration-[420ms] ease-out ${
+                      isFading ? 'opacity-0' : 'opacity-100'
+                    }`}
+                  >
+                    <div className="flex-1 space-y-4">
+                      {/* 1. Interviewer Q1 */}
+                      <div className="max-w-[92%]">
+                        <p className="mb-1 font-sans text-[11px] font-medium text-[#6B5560]">
+                          Result
+                        </p>
+                        <p className="min-h-[1.42em] font-display text-[17px] leading-[1.42] text-[#2A1A24] sm:text-[18px]">
+                          {visibleQ1}
+                          {!prefersReducedMotion && phase === 'q1' && (
+                            <span className="relative inline-block h-[1em] w-0 align-baseline">
+                              <span className="absolute left-[2px] top-[2px] h-[1em] w-[1.5px] bg-[#8E3870]" />
+                            </span>
+                          )}
+                        </p>
+                      </div>
+
+                      {/* 2. User A1 */}
+                      {showA1 && (
+                        <div className="flex justify-end">
+                          <div className="max-w-[82%] rounded-[18px] bg-[#EFE6DA]/75 px-4 py-2.5 font-sans text-[14px] leading-[1.5] text-[#2A1A24]">
+                            {visibleA1}
+                            {!prefersReducedMotion && phase === 'a1' && (
+                              <span className="relative inline-block h-[1em] w-0 align-baseline">
+                                <span className="absolute left-[2px] top-[2px] h-[1em] w-[1.5px] bg-[#5B2147]" />
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* 3. Thinking placeholder — matches interviewer follow-up position & typography */}
+                      {showThinking && (
+                        <div className="max-w-[92%] animate-message-fade">
+                          <p className="mb-1 font-sans text-[11px] font-medium text-[#8E3870]">
+                            Follow-up · Result
+                          </p>
+                          <p className="min-h-[1.42em] font-display text-[17px] leading-[1.42] text-[#8A7480] sm:text-[18px]">
+                            <span>Thinking</span>
+                            <span className="motion-reduce:hidden">
+                              <span className="animate-thinking-dot-1">.</span>
+                              <span className="animate-thinking-dot-2">.</span>
+                              <span className="animate-thinking-dot-3">.</span>
+                            </span>
+                            <span className="hidden motion-reduce:inline">…</span>
+                            <span className="animate-cursor-blink ml-[2px] inline-block h-[1em] w-[2px] align-[-0.14em] bg-[#5B2147]" />
+                          </p>
+                        </div>
+                      )}
+
+                      {/* 4. Follow-up Q2 */}
+                      {showQ2 && (
+                        <div className="max-w-[92%]">
+                          <p className="mb-1 font-sans text-[11px] font-medium text-[#8E3870]">
+                            Follow-up · Result
+                          </p>
+                          <p className="min-h-[1.42em] font-display text-[17px] leading-[1.42] text-[#2A1A24] sm:text-[18px]">
+                            {visibleQ2}
+                            {!prefersReducedMotion && phase === 'q2' && (
+                              <span className="relative inline-block h-[1em] w-0 align-baseline">
+                                <span className="absolute left-[2px] top-[2px] h-[1em] w-[1.5px] bg-[#8E3870]" />
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                      )}
+
+                      {/* 5 & 6. User A2 + "Result recovered" highlight */}
+                      {showA2 && (
+                        <div className="flex flex-col items-end">
+                          <div
+                            className={`max-w-[86%] rounded-[18px] px-4 py-2.5 font-sans text-[14px] leading-[1.5] text-[#2A1A24] transition-colors duration-300 ${
+                              isRecovered
+                                ? 'bg-[#F9E8F2] ring-1 ring-[#8E3870]/35'
+                                : 'bg-[#EFE6DA]/75'
+                            }`}
+                          >
+                            {visibleA2}
+                            {!prefersReducedMotion && phase === 'a2' && (
+                              <span className="relative inline-block h-[1em] w-0 align-baseline">
+                                <span className="absolute left-[2px] top-[2px] h-[1em] w-[1.5px] bg-[#5B2147]" />
+                              </span>
+                            )}
+                          </div>
+                          <div
+                            className={`mt-1.5 flex items-center gap-1 font-sans text-[11px] font-medium text-[#8E3870] transition-opacity duration-300 ${
+                              isRecovered ? 'opacity-100' : 'opacity-0'
+                            }`}
+                          >
+                            <Check className="h-3 w-3" strokeWidth={2.25} />
+                            <span>Result recovered</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Fixed-position bottom rows matching the ghost layer */}
+                    <div>
+                      {renderStoryStrengthRow(isRecovered)}
+                      {renderBulletBox(showBullet)}
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
