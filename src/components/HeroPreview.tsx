@@ -9,7 +9,7 @@ const STORY_STRENGTH_ROWS: { label: string; status: ElementStatus }[] = [
   { label: 'Your role', status: 'covered' },
   { label: 'Decisions', status: 'covered' },
   { label: 'What you did', status: 'missing' },
-  { label: 'Result', status: 'estimate' },
+  { label: 'Result', status: 'rough' },
 ];
 
 export function HeroPreview() {
@@ -18,33 +18,33 @@ export function HeroPreview() {
       aria-label="Static preview of the Worklore interview screen for Loan application status tracker, showing an answer with Result recovered and a Story strength of 5 of 6."
       className="pointer-events-none select-none w-full"
     >
-      <BrowserWindow className="w-full">
-        {/* App Project Subheader (72px height on desktop for deterministic crop alignment) */}
-        <div className="flex items-center justify-between border-b border-[#EADFE3] px-5 py-3.5 lg:h-[72px] lg:py-0 sm:px-6">
+      <BrowserWindow className="w-full" designWidth={760}>
+        {/* App Project Subheader — fixed 760px design layout */}
+        <div className="flex h-[72px] items-center justify-between border-b border-[#EADFE3] px-6">
           <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-[#2A1A24] sm:text-[15px]">
+            <p className="truncate text-[15px] font-medium text-[#2A1A24]">
               Loan application status tracker
             </p>
             <p className="truncate text-xs text-[#6B5560]">
               Software engineering intern
             </p>
           </div>
-          <span className="rounded-full border border-[#EADFE3] bg-white px-3 py-1 text-xs font-medium text-[#6B5560] whitespace-nowrap shrink-0">
+          <span className="rounded-full border border-[#EADFE3] bg-white px-3.5 py-1 text-xs font-medium text-[#6B5560] whitespace-nowrap shrink-0">
             Project details
           </span>
         </div>
 
-        {/* Static Interview Workspace + Story Strength Panel */}
-        <div className="grid grid-cols-1 gap-5 p-5 sm:grid-cols-12 sm:p-6 lg:pt-7 lg:pb-6">
+        {/* Fixed Two-Column Workspace at 760px Design Width */}
+        <div className="grid grid-cols-[minmax(0,1fr)_272px] gap-6 p-6 pt-7">
           {/* Left: Conversational Interview */}
-          <div className="flex flex-col justify-between sm:col-span-7">
+          <div className="flex min-w-0 flex-col justify-between">
             <div className="space-y-5">
               {/* Interviewer question */}
               <div>
                 <p className="mb-1.5 text-xs font-medium text-[#6B5560]">
                   Result
                 </p>
-                <p className="font-display text-[19px] leading-[1.35] text-[#2A1A24] sm:text-[21px]">
+                <p className="font-display text-[21px] leading-[1.35] text-[#2A1A24]">
                   What changed after it went live? A rough number or a
                   before-and-after works.
                 </p>
@@ -52,7 +52,7 @@ export function HeroPreview() {
 
               {/* User answer with "Result recovered" highlight */}
               <div className="flex flex-col items-end gap-1.5">
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8E3870]">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8E3870] whitespace-nowrap">
                   Result recovered
                 </span>
                 <div className="ml-4 rounded-[18px] border border-[#8E3870]/30 bg-[#F9E8F2] px-4 py-3.5 text-[15px] leading-relaxed text-[#2A1A24] shadow-[0_2px_10px_rgba(142,56,112,0.08)]">
@@ -61,27 +61,27 @@ export function HeroPreview() {
                 </div>
               </div>
 
-              {/* Quick-reply chips */}
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="rounded-full border border-[#EADFE3] bg-white px-3.5 py-1.5 text-xs font-medium text-[#6B5560]">
+              {/* Quick-reply chips — neutral style matching real interview screen */}
+              <div className="flex items-center gap-2 pt-1">
+                <span className="rounded-full border border-[#9C8A93] bg-white px-3.5 py-1.5 text-xs font-medium text-[#3D2C36] whitespace-nowrap">
                   Not sure
                 </span>
-                <span className="rounded-full border border-[#B7791F] bg-[#B7791F]/10 px-3.5 py-1.5 text-xs font-medium text-[#B7791F]">
-                  Estimate
+                <span className="rounded-full border border-[#9C8A93] bg-white px-3.5 py-1.5 text-xs font-medium text-[#3D2C36] whitespace-nowrap">
+                  Rough number
                 </span>
-                <span className="rounded-full border border-[#EADFE3] bg-white px-3.5 py-1.5 text-xs font-medium text-[#6B5560]">
+                <span className="rounded-full border border-[#9C8A93] bg-white px-3.5 py-1.5 text-xs font-medium text-[#3D2C36] whitespace-nowrap">
                   Skip
                 </span>
               </div>
             </div>
 
-            {/* Bottom Answer Composer (sits below the 520px aubergine cut on desktop) */}
-            <div className="mt-10 rounded-[24px] border border-[#EADFE3] bg-white px-4 py-3 shadow-[0_8px_24px_rgba(42,26,36,0.05)] lg:mt-24">
+            {/* Bottom Answer Composer */}
+            <div className="mt-20 rounded-[24px] border border-[#EADFE3] bg-white px-4 py-3 shadow-[0_8px_24px_rgba(42,26,36,0.05)]">
               <div className="flex items-center justify-between gap-3">
-                <span className="truncate text-sm text-[#A8999F]">
+                <span className="truncate text-sm text-[#7A6A72]">
                   Add a follow-up detail or rough number...
                 </span>
-                <span className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#EADFE3] px-4 text-xs font-medium text-[#6B5560] shrink-0">
+                <span className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#EFE6EA] px-4 text-xs font-medium text-[#7A6A72] shrink-0 whitespace-nowrap">
                   <span>Send</span>
                   <Send className="h-3 w-3" aria-hidden="true" />
                 </span>
@@ -89,13 +89,13 @@ export function HeroPreview() {
             </div>
           </div>
 
-          {/* Right: Story Strength Panel — fixed vertical rhythm so cut sits cleanly between row 5 and row 6 */}
-          <div className="rounded-[14px] border border-[#EADFE3] bg-[#EFE6DA]/45 px-4 py-5 xl:px-5 sm:col-span-5">
-            <div className="flex h-[28px] items-baseline justify-between gap-2">
-              <span className="font-display text-base font-medium text-[#2A1A24]">
+          {/* Right: Story Strength Panel — fixed width, zero wrapping */}
+          <div className="w-[272px] shrink-0 rounded-[14px] border border-[#EADFE3] bg-[#EFE6DA]/45 px-5 py-5">
+            <div className="flex h-[28px] items-baseline justify-between gap-2 whitespace-nowrap">
+              <span className="font-display text-base font-medium text-[#2A1A24] whitespace-nowrap">
                 Story strength
               </span>
-              <span className="font-display text-lg font-medium text-[#2A1A24] tabular-nums">
+              <span className="font-display text-lg font-medium text-[#2A1A24] tabular-nums whitespace-nowrap">
                 5 of 6
               </span>
             </div>
@@ -107,20 +107,22 @@ export function HeroPreview() {
               {STORY_STRENGTH_ROWS.map((row) => (
                 <li
                   key={row.label}
-                  className="flex h-[60px] items-center justify-between gap-2"
+                  className="flex h-[56px] items-center justify-between gap-2 whitespace-nowrap"
                 >
-                  <span className="text-[#2A1A24]">{row.label}</span>
+                  <span className="text-[#2A1A24] whitespace-nowrap">
+                    {row.label}
+                  </span>
                   <StatusIndicator status={row.status} />
                 </li>
               ))}
             </ul>
 
-            <p className="mt-3.5 border-t border-[#EADFE3] pt-3 text-xs text-[#6B5560]">
+            <p className="mt-3.5 border-t border-[#EADFE3] pt-3 text-xs text-[#6B5560] whitespace-nowrap">
               <span className="font-medium text-[#2A1A24]">Missing:</span> What
               you did
             </p>
 
-            <div className="mt-5 rounded-full bg-[#5B2147] px-4 py-2.5 text-center text-xs font-medium text-[#FBF7F4]">
+            <div className="mt-5 rounded-full bg-[#5B2147] px-4 py-2.5 text-center text-xs font-medium text-[#FBF7F4] whitespace-nowrap">
               I&apos;m done, show my bullets
             </div>
           </div>

@@ -1,5 +1,6 @@
 import { KeyboardEvent, useId, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { SectionHeading } from './SectionHeading';
 
 interface FaqItem {
   question: string;
@@ -10,7 +11,7 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     question: "Is it safe to talk about work that's under NDA?",
     answer:
-      "Worklore never asks for files or documents, only what you remember, in your own words. Names you list are replaced with their industry before your answers are saved or sent to the AI. Still, use your judgement: share outcomes and rough numbers, not confidential figures. If you're unsure, check your agreement.",
+      "Worklore never asks for files or documents, only what you remember, in your own words. Names you list are replaced with their industry everywhere in your story, your bullets and anything sent to the AI. The list itself stays private to your account so new answers can be hidden too. Still, use your judgement: share outcomes and rough numbers, not confidential figures. If you're unsure, check your agreement.",
   },
   {
     question: 'Does the AI write my resume for me?',
@@ -66,18 +67,18 @@ export function FaqSection() {
 
   return (
     <section
+      id="faq"
       aria-labelledby={`${baseId}-heading`}
-      className="border-t border-[#EADFE3] bg-[#FBF7F4] py-16 sm:py-24"
+      className="bg-[#EFE6DA] py-[72px] md:py-[96px]"
     >
-      <div className="mx-auto max-w-4xl px-4 sm:px-8">
-        <h2
+      <div className="mx-auto max-w-6xl px-4 sm:px-8">
+        <SectionHeading
           id={`${baseId}-heading`}
-          className="font-display text-2xl font-medium text-[#2A1A24] sm:text-3xl"
-        >
-          Questions you might have
-        </h2>
+          line1="Questions you might have."
+          line2="Straight answers."
+        />
 
-        <div className="mt-8 divide-y divide-[#EADFE3] border-y border-[#EADFE3]">
+        <div className="max-w-4xl divide-y divide-[#DDD1C5] border-y border-[#DDD1C5]">
           {FAQ_ITEMS.map((item, idx) => {
             const isOpen = openIndex === idx;
             const buttonId = `${baseId}-button-${idx}`;

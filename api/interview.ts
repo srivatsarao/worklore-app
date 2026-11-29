@@ -5,16 +5,16 @@ import {
   INTERVIEW_SYSTEM_INSTRUCTION,
   withTimeout,
 } from './_lib/gemini.js';
-
-interface ApiRequest {
-  method?: string;
-  body?: unknown;
-}
-
-interface ApiResponse {
-  status: (code: number) => ApiResponse;
-  json: (payload: unknown) => void;
-}
+import {
+  enforceApiSecurity,
+  exceedsMaxChars,
+  MAX_EARLIER_ANSWER_CHARS,
+  MAX_EARLIER_ANSWERS_COUNT,
+  MAX_ELEMENT_ANSWER_CHARS,
+  MAX_LABEL_CHARS,
+  SecurityRequest,
+  SecurityResponse,
+} from './_lib/security.js';
 
 interface EarlierAnswerPayload {
   key: string;
@@ -37,16 +37,18 @@ interface InterviewRequestBody {
 }
 
 export interface InterviewGeminiResponse {
-  status: 'covered' | 'estimate' | 'missing';
+  status: 'covered' | 'rough' | 'missing';
   detail_recovered: boolean;
   follow_up: string | null;
   move_on: boolean;
   reason: string;
 }
 
-export default async function handler(req: ApiRequest, res: ApiResponse) {
-  if (req.method !== 'POST') {
-    res.status(405).json({ error: 'Method not allowed' });
+export default async function handler(
+  req: SecurityRequest,
+  res: SecurityResponse,
+) {
+  if (!enforceApiSecurity(req, res)) {
     return;
   }
 
@@ -60,9 +62,43 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return;
   }
 
+  if (
+    exceedsMaxChars(body.projectTitle, MAX_LABEL_CHARS) ||
+    exceedsMaxChars(body.roleAtTime, MAX_LABEL_CHARS) ||
+    exceedsMaxChars(body.currentElementKey, MAX_LABEL_CHARS) ||
+    exceedsMaxChars(body.currentElementLabel, MAX_LABEL_CHARS) ||
+    exceedsMaxChars(body.questionAsked, MAX_LABEL_CHARS) ||
+    exceedsMaxChars(body.previousStatus, MAX_LABEL_CHARS) ||
+    exceedsMaxChars(body.userAnswer, MAX_ELEMENT_ANSWER_CHARS) ||
+    exceedsMaxChars(body.combinedAnswer, MAX_ELEMENT_ANSWER_CHARS * 2)
+  ) {
+    res.status(413).json({ error: 'Request field exceeds allowed length' });
+    return;
+  }
+
+  if (Array.isArray(body.earlierAnswers)) {
+    if (body.earlierAnswers.length > MAX_EARLIER_ANSWERS_COUNT) {
+      res.status(413).json({ error: 'Too many earlier answers' });
+      return;
+    }
+    for (const item of body.earlierAnswers) {
+      if (
+        !item ||
+        exceedsMaxChars(item.key, MAX_LABEL_CHARS) ||
+        exceedsMaxChars(item.label, MAX_LABEL_CHARS) ||
+        exceedsMaxChars(item.status, MAX_LABEL_CHARS) ||
+        exceedsMaxChars(item.answer, MAX_EARLIER_ANSWER_CHARS)
+      ) {
+        res.status(413).json({ error: 'Earlier answer exceeds allowed length' });
+        return;
+      }
+    }
+  }
+
   const ai = getGeminiClient();
   if (!ai) {
-    res.status(503).json({ error: 'GEMINI_API_KEY is not configured' });
+    console.error('[api/interview] GEMINI_API_KEY is not configured');
+    res.status(503).json({ error: 'AI unavailable' });
     return;
   }
 
@@ -84,11 +120,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     `Current story element: ${body.currentElementLabel} (previous status: ${body.previousStatus ?? 'missing'})`,
     `Follow-ups already asked for this element: ${followUpCount} of 2 maximum`,
     `Question asked: ${body.questionAsked}`,
-    `User's latest answer: ${body.userAnswer.slice(0, 2000)}`,
+    `User's latest answer: ${body.userAnswer}`,
     body.combinedAnswer && body.combinedAnswer !== body.userAnswer
-      ? `Combined answer for this element so far: ${body.combinedAnswer.slice(0, 2500)}`
+      ? `Combined answer for this element so far: ${body.combinedAnswer}`
       : '',
-    earlierContext ? `Earlier answers for context:\n${earlierContext}` : 'Earlier answers for context: None yet.',
+    earlierContext
+      ? `Earlier answers for context:\n${earlierContext}`
+      : 'Earlier answers for context: None yet.',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -108,20 +146,31 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     const rawText = (response.text ?? '').trim();
     if (!rawText) {
-      res.status(502).json({ error: 'Empty response from Gemini' });
+      console.error('[api/interview] Empty response from Gemini');
+      res.status(502).json({ error: 'AI unavailable' });
       return;
     }
 
-    const parsed = JSON.parse(rawText) as Partial<InterviewGeminiResponse>;
-    const validStatus =
-      parsed.status === 'covered' ||
-      parsed.status === 'estimate' ||
-      parsed.status === 'missing'
-        ? parsed.status
-        : null;
+    const parsed = JSON.parse(rawText) as {
+      status?: string;
+      detail_recovered?: boolean;
+      follow_up?: string | null;
+      move_on?: boolean;
+      reason?: string;
+    };
 
-    if (!validStatus || typeof parsed.move_on !== 'boolean') {
-      res.status(502).json({ error: 'Invalid JSON schema from Gemini' });
+    const normalizedStatus =
+      parsed.status === 'covered'
+        ? 'covered'
+        : parsed.status === 'rough' || parsed.status === 'estimate'
+          ? 'rough'
+          : parsed.status === 'missing'
+            ? 'missing'
+            : null;
+
+    if (!normalizedStatus || typeof parsed.move_on !== 'boolean') {
+      console.error('[api/interview] Invalid JSON schema from Gemini:', rawText);
+      res.status(502).json({ error: 'AI unavailable' });
       return;
     }
 
@@ -138,7 +187,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const followUp = moveOn ? null : rawFollowUp;
 
     const normalized: InterviewGeminiResponse = {
-      status: validStatus,
+      status: normalizedStatus,
       detail_recovered: Boolean(parsed.detail_recovered),
       follow_up: followUp,
       move_on: moveOn || followUp === null,
@@ -147,7 +196,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     res.status(200).json(normalized);
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Gemini request failed';
-    res.status(504).json({ error: message });
+    console.error('[api/interview] Gemini error:', err);
+    res.status(504).json({ error: 'AI unavailable' });
   }
 }

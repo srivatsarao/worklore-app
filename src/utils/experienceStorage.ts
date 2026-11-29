@@ -10,8 +10,13 @@ import {
   createInitialElements,
   createOpeningMessages,
   ELEMENT_DEFINITIONS,
+  getCombinedElementAnswer,
   getStorySummaryStats,
   makeId,
+  mergeElementAnswers,
+  normalizeBullet,
+  normalizeStatus,
+  sanitizeProjectForStorage,
 } from './workloreEngine';
 
 export async function fetchExperiences(
@@ -32,6 +37,51 @@ export async function fetchExperiences(
   return (data ?? []) as SavedExperienceRecord[];
 }
 
+export function buildExperienceCloudPayload(
+  userId: string,
+  project: WorkloreProject,
+) {
+  // Replace all hidden names in every stored text field BEFORE saving to Supabase,
+  // while keeping hidden_names intact so new answers can still be hidden.
+  const sanitized = sanitizeProjectForStorage(project);
+  const stats = getStorySummaryStats(sanitized.elements);
+
+  const answers: Record<ElementKey, string> = {
+    goal: getCombinedElementAnswer(sanitized.elements.goal),
+    problem: getCombinedElementAnswer(sanitized.elements.problem),
+    role: getCombinedElementAnswer(sanitized.elements.role),
+    decisions: getCombinedElementAnswer(sanitized.elements.decisions),
+    actions: getCombinedElementAnswer(sanitized.elements.actions),
+    result: getCombinedElementAnswer(sanitized.elements.result),
+  };
+
+  const statuses: Record<ElementKey, ElementStatus> = {
+    goal: normalizeStatus(sanitized.elements.goal.status),
+    problem: normalizeStatus(sanitized.elements.problem.status),
+    role: normalizeStatus(sanitized.elements.role.status),
+    decisions: normalizeStatus(sanitized.elements.decisions.status),
+    actions: normalizeStatus(sanitized.elements.actions.status),
+    result: normalizeStatus(sanitized.elements.result.status),
+  };
+
+  return {
+    user_id: userId,
+    project_name: sanitized.projectTitle.trim() || 'Untitled project',
+    role: sanitized.roleAtTime.trim() || 'Team member',
+    pasted_notes: sanitized.pastedNotes,
+    hidden_names: project.hiddenNames,
+    answers,
+    statuses,
+    story_strength: stats.coveredOrEstimateCount,
+    missing_elements: stats.missingNames,
+    elements_state: sanitized.elements,
+    messages: sanitized.messages,
+    bullets: sanitized.bullets,
+    bullets_seeded: sanitized.bulletsSeeded,
+    updated_at: new Date().toISOString(),
+  };
+}
+
 export async function saveExperienceToCloud(
   userId: string,
   project: WorkloreProject,
@@ -40,42 +90,7 @@ export async function saveExperienceToCloud(
     throw new Error('Supabase is not configured yet.');
   }
 
-  const stats = getStorySummaryStats(project.elements);
-
-  const answers: Record<ElementKey, string> = {
-    goal: project.elements.goal.answerText,
-    problem: project.elements.problem.answerText,
-    role: project.elements.role.answerText,
-    decisions: project.elements.decisions.answerText,
-    actions: project.elements.actions.answerText,
-    result: project.elements.result.answerText,
-  };
-
-  const statuses: Record<ElementKey, ElementStatus> = {
-    goal: project.elements.goal.status,
-    problem: project.elements.problem.status,
-    role: project.elements.role.status,
-    decisions: project.elements.decisions.status,
-    actions: project.elements.actions.status,
-    result: project.elements.result.status,
-  };
-
-  const payload = {
-    user_id: userId,
-    project_name: project.projectTitle.trim() || 'Untitled project',
-    role: project.roleAtTime.trim() || 'Team member',
-    pasted_notes: project.pastedNotes,
-    hidden_names: project.hiddenNames,
-    answers,
-    statuses,
-    story_strength: stats.coveredOrEstimateCount,
-    missing_elements: stats.missingNames,
-    elements_state: project.elements,
-    messages: project.messages,
-    bullets: project.bullets,
-    bullets_seeded: project.bulletsSeeded,
-    updated_at: new Date().toISOString(),
-  };
+  const payload = buildExperienceCloudPayload(userId, project);
 
   if (project.cloudId) {
     const { data: updated, error: updateError } = await supabase
@@ -164,22 +179,33 @@ export function recordToWorkloreProject(
   const baseElements = createInitialElements();
   for (const def of ELEMENT_DEFINITIONS) {
     const savedState = record.elements_state?.[def.key];
+    const savedAnswers =
+      Array.isArray(savedState?.answers) && savedState.answers.length > 0
+        ? savedState.answers.filter((a): a is string => typeof a === 'string')
+        : (savedState?.answerText ?? record.answers?.[def.key] ?? '').trim()
+          ? [(savedState?.answerText ?? record.answers?.[def.key] ?? '').trim()]
+          : [];
     const answerText =
-      savedState?.answerText ?? record.answers?.[def.key] ?? '';
-    const status = savedState?.status ?? record.statuses?.[def.key] ?? 'missing';
+      savedAnswers.length > 0
+        ? mergeElementAnswers(savedAnswers)
+        : savedState?.answerText ?? record.answers?.[def.key] ?? '';
+    const status = normalizeStatus(
+      savedState?.status ?? record.statuses?.[def.key] ?? 'missing',
+    );
     baseElements[def.key] = {
       key: def.key,
       answerText,
+      answers: savedAnswers,
       status,
       followUpCount: savedState?.followUpCount ?? 0,
-      isEstimateFlagged: savedState?.isEstimateFlagged ?? status === 'estimate',
+      isEstimateFlagged: savedState?.isEstimateFlagged ?? status === 'rough',
       skippedOrNotSure: savedState?.skippedOrNotSure ?? false,
     };
   }
 
   const bullets =
     Array.isArray(record.bullets) && record.bullets.length > 0
-      ? record.bullets
+      ? record.bullets.map((b, idx) => normalizeBullet(b, idx))
       : createBlankBullets();
 
   const messages =

@@ -10,7 +10,7 @@ interface TourStepCopy {
 const TOUR_STEPS: Record<TourStep, TourStepCopy> = {
   1: {
     title: 'Worklore asks, you answer',
-    body: "One question at a time. Stuck? 'Not sure' moves on, 'Estimate' lets you give a rough number, 'Skip' saves it for later.",
+    body: "One question at a time. Stuck? 'Not sure' moves on, 'Rough idea' lets you share a best guess, 'Skip' saves it for later.",
   },
   2: {
     title: 'Answer in your own words',

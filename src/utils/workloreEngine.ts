@@ -1,6 +1,6 @@
 import {
-  ACTION_VERBS,
   ActionVerb,
+  BulletType,
   ChatMessage,
   ElementKey,
   ElementStatus,
@@ -78,19 +78,51 @@ export const ELEMENT_MAP: Record<ElementKey, ElementDefinition> =
     {} as Record<ElementKey, ElementDefinition>,
   );
 
+export const BULLET_ORDER: BulletType[] = ['result', 'decision', 'ownership'];
+
+export const BULLET_META: Record<
+  BulletType,
+  { title: string; subtitle: string; sourceKeys: ElementKey[]; placeholder: string }
+> = {
+  result: {
+    title: 'Result bullet',
+    subtitle: 'What you did + Result',
+    sourceKeys: ['actions', 'result'],
+    placeholder:
+      'e.g. Built a status page and SMS updates, cutting weekly tickets from about 150 to about 40.',
+  },
+  decision: {
+    title: 'Decision bullet',
+    subtitle: 'Decisions and why',
+    sourceKeys: ['decisions'],
+    placeholder:
+      'e.g. Chose read-only milestones over core system changes to ship within 6 weeks.',
+  },
+  ownership: {
+    title: 'Ownership bullet',
+    subtitle: 'Your role + What you did',
+    sourceKeys: ['role', 'actions'],
+    placeholder:
+      'e.g. Owned the API integration and status page end to end alongside the support lead.',
+  },
+};
+
 export const MEMORY_NUDGE_PROMPT =
   'Who would remember this? Did it come up in a status update, a demo or a review?';
 
 export const RESULT_ESTIMATE_PROMPT =
   "Even a rough number or a before-and-after would help. What's your best estimate?";
 
-export const ESTIMATE_FOLLOWUP_PROMPT =
-  "Got it — we'll mark this as an estimate. What's your rough best guess?";
-
 const STORAGE_KEY = 'worklore.project.v1';
 
 export function makeId(prefix = 'id'): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}_${Date.now().toString(36)}`;
+}
+
+export function normalizeStatus(status?: string | null): ElementStatus {
+  if (status === 'covered') return 'covered';
+  if (status === 'rough' || status === 'estimate') return 'rough';
+  return 'missing';
 }
 
 export function countWords(text: string): number {
@@ -104,13 +136,76 @@ export function hasEstimateWording(text: string): boolean {
   return /(?:~|\b(?:about|around|roughly|approx|approximately)\b)/i.test(text);
 }
 
-export function hasResultMetricOrBeforeAfter(text: string): boolean {
+export function hasNumber(text: string): boolean {
+  return /\d/.test(text);
+}
+
+export function hasBeforeAfterWording(text: string): boolean {
   if (!text.trim()) return false;
-  if (/\d/.test(text)) return true;
   if (/\bfrom\b.+\bto\b/i.test(text)) return true;
-  return /(?:\bbefore\b|\bafter\b|%|\bx\s*faster\b|\bfewer\b|\bmore\b|\breduced\b|\bincreased\b)/i.test(
+  return /(?:\bbefore\b|\bafter\b|\bdropped\b|\breduced\b|\bcut\b|\bincreased\b|\bgrew\b|\bfewer\b|\bx\s*faster\b|%)/i.test(
     text,
   );
+}
+
+export function hasResultMetricOrBeforeAfter(text: string): boolean {
+  if (!text.trim()) return false;
+  if (hasNumber(text)) return true;
+  return hasBeforeAfterWording(text);
+}
+
+export function bulletHasApproximateNumber(
+  text: string,
+  hasEstimateFlag = false,
+): boolean {
+  if (!hasNumber(text)) return false;
+  return Boolean(hasEstimateFlag) || hasEstimateWording(text);
+}
+
+export function mergeElementAnswers(answers: string[]): string {
+  return answers
+    .map((a) => a.trim())
+    .filter((a) => a.length > 0)
+    .join(' ');
+}
+
+export function getCombinedElementAnswer(element: StoryElementState): string {
+  if (Array.isArray(element.answers) && element.answers.length > 0) {
+    return mergeElementAnswers(element.answers);
+  }
+  return element.answerText.trim();
+}
+
+export function getPreferredResultAnswer(element: StoryElementState): string {
+  const list =
+    Array.isArray(element.answers) && element.answers.length > 0
+      ? element.answers.map((a) => a.trim()).filter(Boolean)
+      : element.answerText.trim()
+        ? [element.answerText.trim()]
+        : [];
+
+  if (list.length === 0) return '';
+  if (list.length === 1) return list[0];
+
+  // Prefer the latest answer with both a number and before/after wording
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (hasNumber(list[i]) && hasBeforeAfterWording(list[i])) {
+      return list[i];
+    }
+  }
+  // Next prefer the latest answer containing any number
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (hasNumber(list[i])) {
+      return list[i];
+    }
+  }
+  // Next prefer the latest answer containing before/after wording
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (hasBeforeAfterWording(list[i])) {
+      return list[i];
+    }
+  }
+  return mergeElementAnswers(list);
 }
 
 export function evaluateElementStatus(
@@ -128,11 +223,11 @@ export function evaluateElementStatus(
   if (isEstimateFlagged || estimatePhrase) {
     if (key === 'result') {
       if (hasResultMetricOrBeforeAfter(answerText) || isEstimateFlagged) {
-        return 'estimate';
+        return 'rough';
       }
       return 'missing';
     }
-    return 'estimate';
+    return 'rough';
   }
 
   if (words >= 10) {
@@ -154,6 +249,7 @@ export function createInitialElements(): Record<ElementKey, StoryElementState> {
     goal: {
       key: 'goal',
       answerText: '',
+      answers: [],
       status: 'missing',
       followUpCount: 0,
       isEstimateFlagged: false,
@@ -162,6 +258,7 @@ export function createInitialElements(): Record<ElementKey, StoryElementState> {
     problem: {
       key: 'problem',
       answerText: '',
+      answers: [],
       status: 'missing',
       followUpCount: 0,
       isEstimateFlagged: false,
@@ -170,6 +267,7 @@ export function createInitialElements(): Record<ElementKey, StoryElementState> {
     role: {
       key: 'role',
       answerText: '',
+      answers: [],
       status: 'missing',
       followUpCount: 0,
       isEstimateFlagged: false,
@@ -178,6 +276,7 @@ export function createInitialElements(): Record<ElementKey, StoryElementState> {
     decisions: {
       key: 'decisions',
       answerText: '',
+      answers: [],
       status: 'missing',
       followUpCount: 0,
       isEstimateFlagged: false,
@@ -186,6 +285,7 @@ export function createInitialElements(): Record<ElementKey, StoryElementState> {
     actions: {
       key: 'actions',
       answerText: '',
+      answers: [],
       status: 'missing',
       followUpCount: 0,
       isEstimateFlagged: false,
@@ -194,6 +294,7 @@ export function createInitialElements(): Record<ElementKey, StoryElementState> {
     result: {
       key: 'result',
       answerText: '',
+      answers: [],
       status: 'missing',
       followUpCount: 0,
       isEstimateFlagged: false,
@@ -203,32 +304,71 @@ export function createInitialElements(): Record<ElementKey, StoryElementState> {
 }
 
 export function createBlankBullets(): ResumeBullet[] {
-  return [
-    {
-      id: makeId('bullet'),
-      verb: 'Led',
-      what: '',
-      how: '',
-      result: '',
-      isActive: true,
-    },
-    {
-      id: makeId('bullet'),
-      verb: 'Built',
-      what: '',
-      how: '',
-      result: '',
-      isActive: true,
-    },
-    {
-      id: makeId('bullet'),
-      verb: 'Improved',
-      what: '',
-      how: '',
-      result: '',
-      isActive: true,
-    },
-  ];
+  return BULLET_ORDER.map((type) => ({
+    id: makeId('bullet'),
+    type,
+    verb: '',
+    text: '',
+    what: '',
+    how: '',
+    result: '',
+    isActive: true,
+    source: 'fallback',
+    hasEstimate: false,
+    acceptedBullet: null,
+    acceptedSources: undefined,
+  }));
+}
+
+export function normalizeBullet(
+  raw: Partial<ResumeBullet>,
+  index: number,
+): ResumeBullet {
+  const type: BulletType =
+    raw.type === 'result' || raw.type === 'decision' || raw.type === 'ownership'
+      ? raw.type
+      : BULLET_ORDER[index] ?? 'result';
+
+  let text = typeof raw.text === 'string' ? raw.text : '';
+  if (!text && typeof raw.acceptedBullet === 'string' && raw.acceptedBullet.trim()) {
+    text = raw.acceptedBullet.trim();
+  }
+  if (!text) {
+    const legacyClauses = [raw.what, raw.how, raw.result]
+      .map((c) => (typeof c === 'string' ? c.trim().replace(/[.!?]+$/, '') : ''))
+      .filter(Boolean);
+    if (legacyClauses.length > 0) {
+      const legacyVerb =
+        typeof raw.verb === 'string' && raw.verb.trim() && raw.verb !== 'Led'
+          ? `${raw.verb.trim()} `
+          : '';
+      text = `${legacyVerb}${legacyClauses.join(', ')}.`;
+    }
+  }
+
+  const verb =
+    typeof raw.verb === 'string'
+      ? raw.verb === 'Led' && !text.startsWith('Led ')
+        ? ''
+        : raw.verb
+      : '';
+
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : makeId('bullet'),
+    type,
+    verb,
+    text,
+    what: typeof raw.what === 'string' ? raw.what : '',
+    how: typeof raw.how === 'string' ? raw.how : '',
+    result: typeof raw.result === 'string' ? raw.result : '',
+    isActive: typeof raw.isActive === 'boolean' ? raw.isActive : true,
+    source: raw.source === 'ai' ? 'ai' : 'fallback',
+    hasEstimate: bulletHasApproximateNumber(text, Boolean(raw.hasEstimate)),
+    acceptedBullet: raw.acceptedBullet ?? null,
+    acceptedSources: Array.isArray(raw.acceptedSources)
+      ? raw.acceptedSources
+      : undefined,
+  };
 }
 
 export function createEmptyProject(): WorkloreProject {
@@ -249,117 +389,6 @@ export function createEmptyProject(): WorkloreProject {
     interviewScrollY: null,
     updatedAt: Date.now(),
   };
-}
-
-export function loadProject(): WorkloreProject {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createEmptyProject();
-    const parsed = JSON.parse(raw) as Partial<WorkloreProject>;
-    if (!parsed || parsed.version !== 1) return createEmptyProject();
-    const base = createEmptyProject();
-    return {
-      ...base,
-      ...parsed,
-      cloudId: typeof parsed.cloudId === 'string' ? parsed.cloudId : null,
-      hiddenNames:
-        Array.isArray(parsed.hiddenNames) && parsed.hiddenNames.length > 0
-          ? parsed.hiddenNames
-          : base.hiddenNames,
-      elements: {
-        ...base.elements,
-        ...(parsed.elements ?? {}),
-      },
-      messages: Array.isArray(parsed.messages) ? parsed.messages : [],
-      bullets:
-        Array.isArray(parsed.bullets) && parsed.bullets.length > 0
-          ? parsed.bullets
-          : base.bullets,
-      interviewScrollY:
-        typeof parsed.interviewScrollY === 'number' &&
-        Number.isFinite(parsed.interviewScrollY) &&
-        parsed.interviewScrollY >= 0
-          ? parsed.interviewScrollY
-          : null,
-    };
-  } catch {
-    return createEmptyProject();
-  }
-}
-
-export function saveProject(project: WorkloreProject): void {
-  try {
-    let resolvedScrollY = project.interviewScrollY;
-    if (project.screen === 'interview' && resolvedScrollY === null) {
-      const existingRaw = window.localStorage.getItem(STORAGE_KEY);
-      if (existingRaw) {
-        const existing = JSON.parse(existingRaw) as Partial<WorkloreProject>;
-        if (
-          typeof existing.interviewScrollY === 'number' &&
-          Number.isFinite(existing.interviewScrollY) &&
-          existing.interviewScrollY >= 0
-        ) {
-          resolvedScrollY = existing.interviewScrollY;
-        }
-      }
-    }
-
-    window.localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        ...project,
-        interviewScrollY: resolvedScrollY,
-        updatedAt: Date.now(),
-      }),
-    );
-  } catch {
-    // Ignore quota or storage restriction errors cleanly
-  }
-}
-
-export function persistInterviewScrollY(scrollY: number | null): void {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw) as Partial<WorkloreProject>;
-    if (!parsed || parsed.version !== 1) return;
-    const normalized =
-      typeof scrollY === 'number' && Number.isFinite(scrollY) && scrollY >= 0
-        ? Math.round(scrollY)
-        : null;
-    if (parsed.interviewScrollY === normalized) return;
-    window.localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        ...parsed,
-        interviewScrollY: normalized,
-        updatedAt: Date.now(),
-      }),
-    );
-  } catch {
-    // Ignore storage restriction errors cleanly
-  }
-}
-
-export function clearProjectStorage(): void {
-  try {
-    window.localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Ignore
-  }
-}
-
-export function createOpeningMessages(firstKey: ElementKey = 'goal'): ChatMessage[] {
-  return [
-    {
-      id: makeId('msg'),
-      sender: 'interviewer',
-      elementKey: firstKey,
-      text: ELEMENT_MAP[firstKey].question,
-      kind: 'question',
-      timestamp: Date.now(),
-    },
-  ];
 }
 
 export interface MaskedSegment {
@@ -416,6 +445,214 @@ export function applyHiddenNamesPlainText(
     .join('');
 }
 
+/**
+ * Replaces all listed hidden names across every stored text field before
+ * writing to localStorage or Supabase, while preserving hiddenNames rules so
+ * future answers can continue to be masked automatically.
+ */
+export function sanitizeProjectForStorage(
+  project: WorkloreProject,
+): WorkloreProject {
+  const rules = project.hiddenNames ?? [];
+  const mask = (value: string) => applyHiddenNamesPlainText(value, rules);
+
+  const sanitizedElements = {} as Record<ElementKey, StoryElementState>;
+  for (const def of ELEMENT_DEFINITIONS) {
+    const el = project.elements[def.key];
+    const rawAnswers =
+      Array.isArray(el.answers) && el.answers.length > 0
+        ? el.answers
+        : el.answerText.trim()
+          ? [el.answerText.trim()]
+          : [];
+    const maskedAnswers = rawAnswers.map((a) => mask(a));
+    const maskedCombined =
+      maskedAnswers.length > 0
+        ? mergeElementAnswers(maskedAnswers)
+        : mask(el.answerText);
+
+    sanitizedElements[def.key] = {
+      ...el,
+      answerText: maskedCombined,
+      answers: maskedAnswers,
+      status: normalizeStatus(el.status),
+    };
+  }
+
+  const sanitizedMessages = (project.messages ?? []).map((msg) => ({
+    ...msg,
+    text: mask(msg.text),
+  }));
+
+  const sanitizedBullets = (project.bullets ?? []).map((b) => ({
+    ...b,
+    text: mask(b.text ?? ''),
+    what: mask(b.what ?? ''),
+    how: mask(b.how ?? ''),
+    result: mask(b.result ?? ''),
+    acceptedBullet: b.acceptedBullet ? mask(b.acceptedBullet) : b.acceptedBullet,
+  }));
+
+  return {
+    ...project,
+    projectTitle: mask(project.projectTitle),
+    roleAtTime: mask(project.roleAtTime),
+    pastedNotes: mask(project.pastedNotes),
+    hiddenNames: project.hiddenNames,
+    elements: sanitizedElements,
+    messages: sanitizedMessages,
+    bullets: sanitizedBullets,
+  };
+}
+
+export function loadProject(): WorkloreProject {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return createEmptyProject();
+    const parsed = JSON.parse(raw) as Partial<WorkloreProject>;
+    if (!parsed || parsed.version !== 1) return createEmptyProject();
+    const base = createEmptyProject();
+
+    const normalizedElements = createInitialElements();
+    for (const def of ELEMENT_DEFINITIONS) {
+      const saved = parsed.elements?.[def.key] as
+        | (Partial<StoryElementState> & { status?: string })
+        | undefined;
+      if (saved) {
+        const answers =
+          Array.isArray(saved.answers) && saved.answers.length > 0
+            ? saved.answers.filter((a): a is string => typeof a === 'string')
+            : typeof saved.answerText === 'string' && saved.answerText.trim()
+              ? [saved.answerText.trim()]
+              : [];
+        const answerText =
+          answers.length > 0
+            ? mergeElementAnswers(answers)
+            : typeof saved.answerText === 'string'
+              ? saved.answerText
+              : '';
+        const status = normalizeStatus(saved.status);
+        normalizedElements[def.key] = {
+          key: def.key,
+          answerText,
+          answers,
+          status,
+          followUpCount:
+            typeof saved.followUpCount === 'number' ? saved.followUpCount : 0,
+          isEstimateFlagged:
+            typeof saved.isEstimateFlagged === 'boolean'
+              ? saved.isEstimateFlagged
+              : status === 'rough',
+          skippedOrNotSure: Boolean(saved.skippedOrNotSure),
+        };
+      }
+    }
+
+    const normalizedBullets =
+      Array.isArray(parsed.bullets) && parsed.bullets.length > 0
+        ? parsed.bullets.map((b, idx) => normalizeBullet(b, idx))
+        : base.bullets;
+
+    return {
+      ...base,
+      ...parsed,
+      cloudId: typeof parsed.cloudId === 'string' ? parsed.cloudId : null,
+      hiddenNames:
+        Array.isArray(parsed.hiddenNames) && parsed.hiddenNames.length > 0
+          ? parsed.hiddenNames
+          : base.hiddenNames,
+      elements: normalizedElements,
+      messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+      bullets: normalizedBullets,
+      interviewScrollY:
+        typeof parsed.interviewScrollY === 'number' &&
+        Number.isFinite(parsed.interviewScrollY) &&
+        parsed.interviewScrollY >= 0
+          ? parsed.interviewScrollY
+          : null,
+    };
+  } catch {
+    return createEmptyProject();
+  }
+}
+
+export function saveProject(project: WorkloreProject): void {
+  try {
+    let resolvedScrollY = project.interviewScrollY;
+    if (project.screen === 'interview' && resolvedScrollY === null) {
+      const existingRaw = window.localStorage.getItem(STORAGE_KEY);
+      if (existingRaw) {
+        const existing = JSON.parse(existingRaw) as Partial<WorkloreProject>;
+        if (
+          typeof existing.interviewScrollY === 'number' &&
+          Number.isFinite(existing.interviewScrollY) &&
+          existing.interviewScrollY >= 0
+        ) {
+          resolvedScrollY = existing.interviewScrollY;
+        }
+      }
+    }
+
+    const sanitized = sanitizeProjectForStorage(project);
+
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        ...sanitized,
+        interviewScrollY: resolvedScrollY,
+        updatedAt: Date.now(),
+      }),
+    );
+  } catch {
+    // Ignore quota or storage restriction errors cleanly
+  }
+}
+
+export function persistInterviewScrollY(scrollY: number | null): void {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Partial<WorkloreProject>;
+    if (!parsed || parsed.version !== 1) return;
+    const normalized =
+      typeof scrollY === 'number' && Number.isFinite(scrollY) && scrollY >= 0
+        ? Math.round(scrollY)
+        : null;
+    if (parsed.interviewScrollY === normalized) return;
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        ...parsed,
+        interviewScrollY: normalized,
+        updatedAt: Date.now(),
+      }),
+    );
+  } catch {
+    // Ignore storage restriction errors cleanly
+  }
+}
+
+export function clearProjectStorage(): void {
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
+export function createOpeningMessages(firstKey: ElementKey = 'goal'): ChatMessage[] {
+  return [
+    {
+      id: makeId('msg'),
+      sender: 'interviewer',
+      elementKey: firstKey,
+      text: ELEMENT_MAP[firstKey].question,
+      kind: 'question',
+      timestamp: Date.now(),
+    },
+  ];
+}
+
 export function extractFirstSentence(text: string): string {
   const cleaned = text.trim().replace(/\s+/g, ' ');
   if (!cleaned) return '';
@@ -426,131 +663,75 @@ export function extractFirstSentence(text: string): string {
   return cleaned;
 }
 
-function stripTrailingSentencePunctuation(text: string): string {
-  return text.trim().replace(/[.!?]+$/, '');
-}
-
-function formatClause(text: string): string {
-  const cleaned = stripTrailingSentencePunctuation(text);
+export function stripLeadingFirstPerson(text: string): string {
+  let cleaned = text.trim();
   if (!cleaned) return '';
-  // Preserve acronyms (2+ uppercase letters) or "I ..."
-  if (/^(?:[A-Z]{2,}|I\b)/.test(cleaned)) {
-    return cleaned;
-  }
-  return cleaned.charAt(0).toLowerCase() + cleaned.slice(1);
-}
-
-export function detectBestVerb(whatText: string): ActionVerb {
-  const firstWord = whatText.trim().split(/\s+/)[0]?.toLowerCase() ?? '';
-  const match = ACTION_VERBS.find((v) => v.toLowerCase() === firstWord);
-  return match ?? 'Led';
-}
-
-export function seedBulletsFromElements(
-  elements: Record<ElementKey, StoryElementState>,
-): ResumeBullet[] {
-  const firstAction = extractFirstSentence(elements.actions.answerText);
-  const firstDecision = extractFirstSentence(elements.decisions.answerText);
-  const firstResult =
-    elements.result.status === 'missing'
-      ? ''
-      : extractFirstSentence(elements.result.answerText);
-
-  const suggestedVerb = detectBestVerb(firstAction);
-  let trimmedAction = firstAction;
-  if (
-    firstAction.trim().split(/\s+/)[0]?.toLowerCase() ===
-    suggestedVerb.toLowerCase()
-  ) {
-    trimmedAction = firstAction.trim().replace(/^\S+\s*/, '');
-  }
-
-  return [
-    {
-      id: makeId('bullet'),
-      verb: suggestedVerb,
-      what: trimmedAction,
-      how: firstDecision,
-      result: firstResult,
-      isActive: true,
-    },
-    {
-      id: makeId('bullet'),
-      verb: 'Built',
-      what: '',
-      how: '',
-      result: '',
-      isActive: true,
-    },
-    {
-      id: makeId('bullet'),
-      verb: 'Improved',
-      what: '',
-      how: '',
-      result: '',
-      isActive: true,
-    },
+  // Remove leading filler/first-person openers iteratively
+  const patterns = [
+    /^(?:first|then|also|initially|mainly|basically|essentially|roughly)[,\s]+/i,
+    /^my\s+role\s+was\s+(?:to\s+)?/i,
+    /^(?:i|we)\s+(?:was|were|did|had|have)\s+(?:responsible\s+for\s+|in\s+charge\s+of\s+|tasked\s+with\s+)?/i,
+    /^(?:i've|i’ve|i'm|i’m|we've|we’ve|we're|we’re)\s+/i,
+    /^(?:i|we)\s+/i,
   ];
+  let prev = '';
+  while (cleaned !== prev) {
+    prev = cleaned;
+    for (const pattern of patterns) {
+      cleaned = cleaned.replace(pattern, '').trim();
+    }
+  }
+  return cleaned;
 }
 
-export function composeBulletParts(
-  bullet: ResumeBullet,
-  rules: HiddenNameRule[],
-): {
-  plainText: string;
-  segments: MaskedSegment[];
-  hasContent: boolean;
-  hasResult: boolean;
-} {
-  if (bullet.acceptedBullet && bullet.acceptedBullet.trim()) {
-    const accepted = bullet.acceptedBullet.trim();
-    return {
-      plainText: applyHiddenNamesPlainText(accepted, rules),
-      segments: applyHiddenNames(accepted, rules),
-      hasContent: true,
-      hasResult: Boolean(
-        bullet.result.trim() || bullet.acceptedSources?.includes('result'),
-      ),
-    };
-  }
-
-  const what = formatClause(bullet.what);
-  const how = formatClause(bullet.how);
-  const result = formatClause(bullet.result);
-
-  const hasContent = Boolean(what || how || result);
-  const hasResult = Boolean(result);
-
-  if (!hasContent) {
-    return {
-      plainText: '',
-      segments: [],
-      hasContent: false,
-      hasResult: false,
-    };
-  }
-
-  const clauses: string[] = [];
-  if (what) {
-    clauses.push(`${bullet.verb} ${what}`);
-  } else {
-    clauses.push(bullet.verb);
-  }
-  if (how) {
-    clauses.push(how);
-  }
-  if (result) {
-    clauses.push(result);
-  }
-
-  const rawBullet = `${clauses.join(', ')}.`;
-  return {
-    plainText: applyHiddenNamesPlainText(rawBullet, rules),
-    segments: applyHiddenNames(rawBullet, rules),
-    hasContent,
-    hasResult,
-  };
+function capitalizeFirst(text: string): string {
+  if (!text) return '';
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+interface LeadershipRule {
+  bulletRegex: RegExp;
+  allowedInAnswersRegex: RegExp;
+  label: string;
+}
+
+const LEADERSHIP_RULES: LeadershipRule[] = [
+  {
+    label: 'led',
+    bulletRegex: /\b(?:led|lead|leading|leads)\b/i,
+    // Require verb usage in answers so phrases like "with the support lead" do NOT allow "Led"
+    allowedInAnswersRegex:
+      /\b(?:led|i\s+(?:also\s+)?lead|we\s+(?:also\s+)?lead|leading\s+(?:the|a|an|our|this))\b/i,
+  },
+  {
+    label: 'managed',
+    bulletRegex: /\b(?:managed|manage|managing|manages)\b/i,
+    allowedInAnswersRegex:
+      /\b(?:managed|i\s+(?:also\s+)?manage|we\s+(?:also\s+)?manage|managing)\b/i,
+  },
+  {
+    label: 'headed',
+    bulletRegex: /\b(?:headed|head|heading|heads)\b/i,
+    allowedInAnswersRegex:
+      /\b(?:headed|i\s+(?:also\s+)?head|we\s+(?:also\s+)?head|heading\s+up)\b/i,
+  },
+  {
+    label: 'directed',
+    bulletRegex: /\b(?:directed|direct|directing|directs)\b/i,
+    allowedInAnswersRegex:
+      /\b(?:directed|i\s+(?:also\s+)?direct|we\s+(?:also\s+)?direct|directing)\b/i,
+  },
+  {
+    label: 'spearheaded',
+    bulletRegex: /\b(?:spearheaded|spearhead|spearheading|spearheads)\b/i,
+    allowedInAnswersRegex: /\b(?:spearheaded|spearhead|spearheading)\b/i,
+  },
+  {
+    label: 'oversaw',
+    bulletRegex: /\b(?:oversaw|oversee|overseeing|oversees)\b/i,
+    allowedInAnswersRegex: /\b(?:oversaw|oversee|overseeing)\b/i,
+  },
+];
 
 function extractNormalizedNumbers(text: string): string[] {
   if (!text) return [];
@@ -571,6 +752,359 @@ export function allNumbersExistInAnswers(
   return suggestionNumbers.every((num) => allowedSet.has(num));
 }
 
+export function containsOriginalHiddenName(
+  text: string,
+  hiddenNames: HiddenNameRule[],
+): boolean {
+  if (!text) return false;
+  const lower = text.toLowerCase();
+  for (const rule of hiddenNames) {
+    const orig = rule.original.trim();
+    if (!orig) continue;
+    if (lower.includes(orig.toLowerCase())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function containsUnfoundedLeadershipVerb(
+  bulletText: string,
+  allAnswersText: string,
+): boolean {
+  // Strip literal "<word> lead" / "<word> head" noun phrases (e.g. "support lead")
+  // only when that exact two-word phrase appears in the user's own answers.
+  const lowerAnswers = allAnswersText.toLowerCase();
+  const scrubbedBullet = bulletText.replace(
+    /\b([a-z]+)\s+(lead|head)\b/gi,
+    (match) => (lowerAnswers.includes(match.toLowerCase()) ? '' : match),
+  );
+
+  for (const rule of LEADERSHIP_RULES) {
+    if (
+      rule.bulletRegex.test(scrubbedBullet) &&
+      !rule.allowedInAnswersRegex.test(allAnswersText)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function containsFirstPersonI(bulletText: string): boolean {
+  const trimmed = bulletText.trim();
+  if (!trimmed) return false;
+  if (/^I(?:\b|['’])/.test(trimmed)) return true;
+  if (/\sI(?:\s|['’]|$)/.test(trimmed)) return true;
+  return false;
+}
+
+export function validateAiBullet(
+  bulletText: string,
+  allAnswersText: string,
+  hiddenNames: HiddenNameRule[],
+): { valid: boolean; reason?: 'number' | 'hidden_name' | 'leadership' | 'first_person' } {
+  const cleaned = bulletText.trim();
+  if (!cleaned) return { valid: true };
+
+  if (!allNumbersExistInAnswers(cleaned, allAnswersText)) {
+    return { valid: false, reason: 'number' };
+  }
+  if (containsOriginalHiddenName(cleaned, hiddenNames)) {
+    return { valid: false, reason: 'hidden_name' };
+  }
+  if (containsUnfoundedLeadershipVerb(cleaned, allAnswersText)) {
+    return { valid: false, reason: 'leadership' };
+  }
+  if (containsFirstPersonI(cleaned)) {
+    return { valid: false, reason: 'first_person' };
+  }
+  return { valid: true };
+}
+
+const VERB_MATCHERS: Array<{ verb: string; regex: RegExp; isLeadership?: boolean }> = [
+  { verb: 'Built', regex: /\b(?:built|build|building)\b/i },
+  { verb: 'Owned', regex: /\b(?:owned|own|owning)\b/i },
+  { verb: 'Chose', regex: /\b(?:chose|choose|choosing|chosen)\b/i },
+  { verb: 'Mapped', regex: /\b(?:mapped|map|mapping)\b/i },
+  { verb: 'Shipped', regex: /\b(?:shipped|ship|shipping)\b/i },
+  { verb: 'Added', regex: /\b(?:added|add|adding)\b/i },
+  { verb: 'Designed', regex: /\b(?:designed|design|designing)\b/i },
+  { verb: 'Created', regex: /\b(?:created|create|creating)\b/i },
+  { verb: 'Implemented', regex: /\b(?:implemented|implement|implementing)\b/i },
+  { verb: 'Launched', regex: /\b(?:launched|launch|launching)\b/i },
+  { verb: 'Reduced', regex: /\b(?:reduced|reduce|reducing)\b/i },
+  { verb: 'Cut', regex: /\b(?:cut|cutting)\b/i },
+  { verb: 'Increased', regex: /\b(?:increased|increase|increasing)\b/i },
+  { verb: 'Improved', regex: /\b(?:improved|improve|improving)\b/i },
+  { verb: 'Streamlined', regex: /\b(?:streamlined|streamline|streamlining)\b/i },
+  { verb: 'Redesigned', regex: /\b(?:redesigned|redesign|redesigning)\b/i },
+  { verb: 'Migrated', regex: /\b(?:migrated|migrate|migrating)\b/i },
+  { verb: 'Automated', regex: /\b(?:automated|automate|automating)\b/i },
+  { verb: 'Resolved', regex: /\b(?:resolved|resolve|resolving)\b/i },
+  { verb: 'Delivered', regex: /\b(?:delivered|deliver|delivering)\b/i },
+  { verb: 'Scoped', regex: /\b(?:scoped|scope|scoping)\b/i },
+  { verb: 'Prioritized', regex: /\b(?:prioritized|prioritised|prioritize|prioritise)\b/i },
+  { verb: 'Integrated', regex: /\b(?:integrated|integrate|integrating)\b/i },
+  { verb: 'Deployed', regex: /\b(?:deployed|deploy|deploying)\b/i },
+  { verb: 'Refactored', regex: /\b(?:refactored|refactor|refactoring)\b/i },
+  { verb: 'Partnered', regex: /\b(?:partnered|partner|partnering)\b/i },
+  { verb: 'Coordinated', regex: /\b(?:coordinated|coordinate|coordinating)\b/i },
+  { verb: 'Wrote', regex: /\b(?:wrote|write|writing)\b/i },
+  { verb: 'Updated', regex: /\b(?:updated|update|updating)\b/i },
+  { verb: 'Fixed', regex: /\b(?:fixed|fix|fixing)\b/i },
+  { verb: 'Tested', regex: /\b(?:tested|test|testing)\b/i },
+  { verb: 'Analyzed', regex: /\b(?:analyzed|analysed|analyze|analyse)\b/i },
+  { verb: 'Documented', regex: /\b(?:documented|document|documenting)\b/i },
+  { verb: 'Maintained', regex: /\b(?:maintained|maintain|maintaining)\b/i },
+  { verb: 'Supported', regex: /\b(?:supported|support|supporting)\b/i },
+  { verb: 'Interviewed', regex: /\b(?:interviewed|interview|interviewing)\b/i },
+  { verb: 'Evaluated', regex: /\b(?:evaluated|evaluate|evaluating)\b/i },
+  { verb: 'Audited', regex: /\b(?:audited|audit|auditing)\b/i },
+  { verb: 'Configured', regex: /\b(?:configured|configure|configuring)\b/i },
+  { verb: 'Drove', regex: /\b(?:drove|drive|driving)\b/i },
+  { verb: 'Led', regex: /\b(?:led|i\s+(?:also\s+)?lead|we\s+(?:also\s+)?lead)\b/i, isLeadership: true },
+  { verb: 'Managed', regex: /\b(?:managed|i\s+(?:also\s+)?manage|we\s+(?:also\s+)?manage|managing)\b/i, isLeadership: true },
+  { verb: 'Directed', regex: /\b(?:directed|i\s+(?:also\s+)?direct|we\s+(?:also\s+)?direct|directing)\b/i, isLeadership: true },
+  { verb: 'Headed', regex: /\b(?:headed|i\s+(?:also\s+)?head|we\s+(?:also\s+)?head)\b/i, isLeadership: true },
+  { verb: 'Spearheaded', regex: /\b(?:spearheaded|spearhead|spearheading)\b/i, isLeadership: true },
+  { verb: 'Oversaw', regex: /\b(?:oversaw|oversee|overseeing)\b/i, isLeadership: true },
+];
+
+/**
+ * Extracts action verbs that actually appeared in the user's answers,
+ * ordered by first appearance. Never adds verbs the user didn't use.
+ */
+export function extractVerbsFromAnswers(allAnswersText: string): string[] {
+  if (!allAnswersText.trim()) return [];
+  const found: Array<{ verb: string; index: number }> = [];
+  for (const item of VERB_MATCHERS) {
+    const match = item.regex.exec(allAnswersText);
+    if (match) {
+      found.push({ verb: item.verb, index: match.index });
+    }
+  }
+  found.sort((a, b) => a.index - b.index);
+  return Array.from(new Set(found.map((f) => f.verb)));
+}
+
+export function extractLeadingVerb(bulletText: string): string {
+  const firstWord = bulletText.trim().split(/\s+/)[0]?.replace(/[^A-Za-z-]/g, '') ?? '';
+  if (!firstWord) return '';
+  const matched = VERB_MATCHERS.find(
+    (m) => m.verb.toLowerCase() === firstWord.toLowerCase(),
+  );
+  return matched ? matched.verb : '';
+}
+
+export function applyVerbToBulletText(
+  currentText: string,
+  newVerb: ActionVerb,
+  previousVerb: string,
+): string {
+  const trimmed = currentText.trim();
+  const verb = newVerb.trim();
+  if (!verb) return trimmed;
+  if (!trimmed) return `${verb} `;
+
+  const firstWord = trimmed.split(/\s+/)[0]?.replace(/[^A-Za-z-]/g, '') ?? '';
+  const matchesPrevious =
+    previousVerb && firstWord.toLowerCase() === previousVerb.toLowerCase();
+  const matchesKnownVerb = VERB_MATCHERS.some(
+    (m) => m.verb.toLowerCase() === firstWord.toLowerCase(),
+  );
+
+  if (matchesPrevious || matchesKnownVerb) {
+    const rest = trimmed.replace(/^\S+\s*/, '');
+    return rest ? `${verb} ${rest}` : `${verb} `;
+  }
+
+  const loweredStart = /^[A-Z]{2,}/.test(trimmed)
+    ? trimmed
+    : trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
+  return `${verb} ${loweredStart}`;
+}
+
+function makeCleanStarter(rawText: string, rules: HiddenNameRule[]): string {
+  const masked = applyHiddenNamesPlainText(rawText, rules).trim();
+  if (!masked) return '';
+  const firstSentence = extractFirstSentence(masked);
+  const stripped = stripLeadingFirstPerson(firstSentence);
+  if (!stripped) return '';
+  const normalized = capitalizeFirst(stripped).replace(/\s+I(?:\s|['’])/g, ' ');
+  return normalized.endsWith('.') ? normalized : `${normalized}.`;
+}
+
+/**
+ * Clean fallback bullets when AI is unavailable or a guardrail rejects an AI bullet.
+ * Never stitches raw sentences together, never defaults to "Led", and leaves missing
+ * parts out.
+ */
+export function buildFallbackBulletForType(
+  type: BulletType,
+  elements: Record<ElementKey, StoryElementState>,
+  hiddenNames: HiddenNameRule[],
+): ResumeBullet {
+  const actionsText =
+    elements.actions.status === 'missing'
+      ? ''
+      : getCombinedElementAnswer(elements.actions);
+  const resultText =
+    elements.result.status === 'missing'
+      ? ''
+      : getPreferredResultAnswer(elements.result);
+  const decisionsText =
+    elements.decisions.status === 'missing'
+      ? ''
+      : getCombinedElementAnswer(elements.decisions);
+  const roleText =
+    elements.role.status === 'missing'
+      ? ''
+      : getCombinedElementAnswer(elements.role);
+
+  let starter = '';
+  let sources: ElementKey[] = [];
+  let hasEstimate = false;
+
+  if (type === 'result') {
+    // Prefer a clean starter from Result if specific, else from What you did — never stitch raw sentences
+    if (resultText && !actionsText) {
+      starter = makeCleanStarter(resultText, hiddenNames);
+      sources = ['result'];
+    } else if (actionsText) {
+      starter = makeCleanStarter(actionsText, hiddenNames);
+      sources = resultText ? ['actions', 'result'] : ['actions'];
+    }
+    hasEstimate = bulletHasApproximateNumber(
+      starter,
+      elements.result.status === 'rough',
+    );
+  } else if (type === 'decision') {
+    if (decisionsText) {
+      starter = makeCleanStarter(decisionsText, hiddenNames);
+      sources = ['decisions'];
+    }
+  } else {
+    if (roleText) {
+      starter = makeCleanStarter(roleText, hiddenNames);
+      sources = actionsText ? ['role', 'actions'] : ['role'];
+    }
+  }
+
+  return {
+    id: makeId('bullet'),
+    type,
+    verb: '',
+    text: starter,
+    what: '',
+    how: '',
+    result: '',
+    isActive: true,
+    source: 'fallback',
+    hasEstimate,
+    acceptedBullet: null,
+    acceptedSources: sources,
+  };
+}
+
+export function buildFallbackBullets(
+  elements: Record<ElementKey, StoryElementState>,
+  hiddenNames: HiddenNameRule[],
+): ResumeBullet[] {
+  return BULLET_ORDER.map((type) =>
+    buildFallbackBulletForType(type, elements, hiddenNames),
+  );
+}
+
+export function buildAllMaskedAnswersText(
+  elements: Record<ElementKey, StoryElementState>,
+  hiddenNames: HiddenNameRule[],
+  extras: string[] = [],
+): string {
+  const parts: string[] = [];
+  for (const def of ELEMENT_DEFINITIONS) {
+    const el = elements[def.key];
+    const combined = getCombinedElementAnswer(el);
+    if (combined) {
+      parts.push(applyHiddenNamesPlainText(combined, hiddenNames));
+    }
+  }
+  for (const extra of extras) {
+    if (extra.trim()) {
+      parts.push(applyHiddenNamesPlainText(extra, hiddenNames));
+    }
+  }
+  return parts.join(' ');
+}
+
+export function composeBulletParts(
+  bullet: ResumeBullet,
+  rules: HiddenNameRule[],
+): {
+  plainText: string;
+  copyText: string;
+  segments: MaskedSegment[];
+  hasContent: boolean;
+  hasResult: boolean;
+  hasEstimate: boolean;
+} {
+  let rawText = (bullet.text ?? '').trim();
+
+  if (!rawText && bullet.acceptedBullet && bullet.acceptedBullet.trim()) {
+    rawText = bullet.acceptedBullet.trim();
+  }
+
+  if (!rawText) {
+    const clauses = [bullet.what, bullet.how, bullet.result]
+      .map((c) => (c ?? '').trim().replace(/[.!?]+$/, ''))
+      .filter(Boolean);
+    if (clauses.length > 0) {
+      const verbPrefix = bullet.verb?.trim() ? `${bullet.verb.trim()} ` : '';
+      rawText = `${verbPrefix}${clauses.join(', ')}.`;
+    }
+  }
+
+  // Strip any trailing "(estimate)" literal from rawText so we render it cleanly once
+  const strippedEstimateSuffix = rawText.replace(/\s*\(estimate\)\s*$/i, '').trim();
+
+  if (!strippedEstimateSuffix) {
+    return {
+      plainText: '',
+      copyText: '',
+      segments: [],
+      hasContent: false,
+      hasResult: false,
+      hasEstimate: false,
+    };
+  }
+
+  const plainText = applyHiddenNamesPlainText(strippedEstimateSuffix, rules);
+  const segments = applyHiddenNames(strippedEstimateSuffix, rules);
+  const hasEstimate = bulletHasApproximateNumber(
+    plainText,
+    Boolean(bullet.hasEstimate),
+  );
+  const copyText = hasEstimate ? `${plainText} (estimate)` : plainText;
+  const hasResult =
+    bullet.type === 'result'
+      ? Boolean(
+          hasNumber(plainText) ||
+            hasBeforeAfterWording(plainText) ||
+            bullet.result?.trim() ||
+            bullet.acceptedSources?.includes('result'),
+        )
+      : true;
+
+  return {
+    plainText,
+    copyText,
+    segments,
+    hasContent: true,
+    hasResult,
+    hasEstimate,
+  };
+}
+
 export function getStorySummaryStats(
   elements: Record<ElementKey, StoryElementState>,
 ): {
@@ -583,7 +1117,8 @@ export function getStorySummaryStats(
 
   for (const def of ELEMENT_DEFINITIONS) {
     const el = elements[def.key];
-    if (el.status === 'covered' || el.status === 'estimate') {
+    const status = normalizeStatus(el.status);
+    if (status === 'covered' || status === 'rough') {
       coveredOrEstimateCount += 1;
     } else {
       missingNames.push(def.shortLabel);

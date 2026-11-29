@@ -17,9 +17,17 @@ export default defineConfig(() => {
         configureServer(server) {
           server.middlewares.use(async (req, res, next) => {
             const urlPath = req.url?.split('?')[0];
-            if (urlPath !== '/api/interview' && urlPath !== '/api/suggest-bullet') {
+            if (
+              urlPath !== '/api/interview' &&
+              urlPath !== '/api/suggest-bullet' &&
+              urlPath !== '/api/generate-bullets'
+            ) {
               next();
               return;
+            }
+
+            if (!process.env.NODE_ENV) {
+              process.env.NODE_ENV = 'development';
             }
 
             try {
@@ -27,16 +35,23 @@ export default defineConfig(() => {
               for await (const chunk of req) {
                 chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
               }
-              const rawBody = Buffer.concat(chunks).toString('utf8');
+              const bodyBuffer = Buffer.concat(chunks);
+              const rawBody = bodyBuffer.toString('utf8');
               const parsedBody = rawBody ? JSON.parse(rawBody) : {};
 
-              const mod = await server.ssrLoadModule(
+              const modulePath =
                 urlPath === '/api/interview'
                   ? '/api/interview.ts'
-                  : '/api/suggest-bullet.ts',
-              );
+                  : urlPath === '/api/suggest-bullet'
+                    ? '/api/suggest-bullet.ts'
+                    : '/api/generate-bullets.ts';
 
-              const vercelReq = Object.assign(req, {body: parsedBody});
+              const mod = await server.ssrLoadModule(modulePath);
+
+              const vercelReq = Object.assign(req, {
+                body: parsedBody,
+                rawBodyBytes: bodyBuffer.byteLength,
+              });
               const vercelRes = {
                 status(code: number) {
                   res.statusCode = code;
@@ -94,6 +109,11 @@ export default defineConfig(() => {
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
       proxy: {
         '/ingest/static': {
+          target: 'https://eu-assets.i.posthog.com',
+          changeOrigin: true,
+          rewrite: (reqPath) => reqPath.replace(/^\/ingest/, ''),
+        },
+        '/ingest/array': {
           target: 'https://eu-assets.i.posthog.com',
           changeOrigin: true,
           rewrite: (reqPath) => reqPath.replace(/^\/ingest/, ''),

@@ -23,14 +23,16 @@ import {
   countWords,
   ELEMENT_DEFINITIONS,
   ELEMENT_MAP,
-  ESTIMATE_FOLLOWUP_PROMPT,
   evaluateElementStatus,
+  getCombinedElementAnswer,
   getStorySummaryStats,
   hasEstimateWording,
   hasResultMetricOrBeforeAfter,
   loadProject,
   makeId,
   MEMORY_NUDGE_PROMPT,
+  mergeElementAnswers,
+  normalizeStatus,
   persistInterviewScrollY,
   RESULT_ESTIMATE_PROMPT,
 } from '../utils/workloreEngine';
@@ -40,23 +42,40 @@ import { StatusIndicator } from './StatusIndicator';
 
 const TOUR_SEEN_KEY = 'tour_seen';
 
-const CHIP_META: Record<
-  'Not sure' | 'Estimate' | 'Skip',
-  { id: string; hint: string }
-> = {
-  'Not sure': {
-    id: 'chip-hint-not-sure',
-    hint: 'Move on. This part stays missing.',
-  },
-  Estimate: {
-    id: 'chip-hint-estimate',
-    hint: "Give a rough number, like 'about 20%'.",
-  },
-  Skip: {
-    id: 'chip-hint-skip',
-    hint: 'Come back to this later.',
-  },
-};
+type ChipKey = 'not_sure' | 'rough' | 'skip';
+
+function getChipConfig(elementKey: ElementKey): Array<{
+  key: ChipKey;
+  label: string;
+  id: string;
+  hint: string;
+  prefill?: string;
+}> {
+  const isResult = elementKey === 'result';
+  return [
+    {
+      key: 'not_sure',
+      label: 'Not sure',
+      id: 'chip-hint-not-sure',
+      hint: 'Move on. This part stays missing.',
+    },
+    {
+      key: 'rough',
+      label: isResult ? 'Rough number' : 'Rough idea',
+      id: isResult ? 'chip-hint-rough-number' : 'chip-hint-rough-idea',
+      hint: isResult
+        ? "A best guess is fine, like 'about 20%'."
+        : "Share what you remember, even if you're not certain.",
+      prefill: isResult ? 'About ' : 'Roughly, ',
+    },
+    {
+      key: 'skip',
+      label: 'Skip',
+      id: 'chip-hint-skip',
+      hint: 'Come back to this later.',
+    },
+  ];
+}
 
 interface InterviewScreenProps {
   project: WorkloreProject;
@@ -73,18 +92,17 @@ export function InterviewScreen({
 }: InterviewScreenProps) {
   const [draft, setDraft] = useState('');
   const [isThinking, setIsThinking] = useState(false);
+  const [thinkingSlow, setThinkingSlow] = useState(false);
+  const [pendingRoughElement, setPendingRoughElement] =
+    useState<ElementKey | null>(null);
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
   const [recoveredNotice, setRecoveredNotice] = useState<{
     key: ElementKey;
     label: string;
   } | null>(null);
 
-  const [hoveredChip, setHoveredChip] = useState<
-    'Not sure' | 'Estimate' | 'Skip' | null
-  >(null);
-  const [focusedChip, setFocusedChip] = useState<
-    'Not sure' | 'Estimate' | 'Skip' | null
-  >(null);
+  const [hoveredChip, setHoveredChip] = useState<ChipKey | null>(null);
+  const [focusedChip, setFocusedChip] = useState<ChipKey | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
   const [tourStep, setTourStep] = useState<TourStep>(1);
 
@@ -106,6 +124,21 @@ export function InterviewScreen({
   const isCompletedAll =
     project.currentElementIndex >= ELEMENT_DEFINITIONS.length;
 
+  const isCurrentRoughMarked =
+    pendingRoughElement === currentDef.key || currentElement.isEstimateFlagged;
+
+  // Switch loader copy at 3s while waiting for AI response
+  useEffect(() => {
+    if (!isThinking) {
+      setThinkingSlow(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setThinkingSlow(true);
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [isThinking]);
+
   // Restore saved scroll position on mount (after page refresh or returning to interview)
   useEffect(() => {
     const savedScrollY = loadProject().interviewScrollY;
@@ -123,7 +156,6 @@ export function InterviewScreen({
         top: savedScrollY,
         behavior: 'instant' as ScrollBehavior,
       });
-      // Re-apply once more after layout settles so tall transcripts match exact offset
       raf2 = window.requestAnimationFrame(() => {
         window.scrollTo({
           top: savedScrollY,
@@ -181,13 +213,13 @@ export function InterviewScreen({
     };
   }, []);
 
-  // Only scroll to bottom when new messages are appended during the active session
+  // Scroll to bottom when new messages are appended or thinking bubble appears
   useEffect(() => {
-    if (project.messages.length > previousMessageCountRef.current) {
+    if (project.messages.length > previousMessageCountRef.current || isThinking) {
       chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
     previousMessageCountRef.current = project.messages.length;
-  }, [project.messages.length]);
+  }, [project.messages.length, isThinking]);
 
   useEffect(() => {
     if (!recoveredNotice) return;
@@ -267,7 +299,6 @@ export function InterviewScreen({
   }, [tourStep]);
 
   const findNextIndex = (fromIndex: number): number => {
-    // Advance sequentially first; if all visited, mark completed (index = 6)
     const next = fromIndex + 1;
     if (next < ELEMENT_DEFINITIONS.length) {
       return next;
@@ -285,9 +316,11 @@ export function InterviewScreen({
     );
 
     const promptText =
-      alreadyAsked && el.answerText.trim()
+      alreadyAsked && getCombinedElementAnswer(el).length > 0
         ? `Let's add to ${def.label}. ${def.question}`
         : def.question;
+
+    setPendingRoughElement(null);
 
     onUpdateProject((prev) => ({
       ...prev,
@@ -322,7 +355,7 @@ export function InterviewScreen({
 
   const applyRuleBasedOutcome = (
     activeIndex: number,
-    trimmed: string,
+    nextAnswers: string[],
     combinedText: string,
     isEstimateFlagged: boolean,
   ) => {
@@ -392,7 +425,7 @@ export function InterviewScreen({
       if (nextIndex < ELEMENT_DEFINITIONS.length) {
         const nextDef = ELEMENT_DEFINITIONS[nextIndex];
         const ack =
-          nextStatus === 'covered' || nextStatus === 'estimate'
+          nextStatus === 'covered' || nextStatus === 'rough'
             ? "That's useful."
             : 'Got it.';
         newMessages.push({
@@ -407,8 +440,8 @@ export function InterviewScreen({
     }
 
     const didRecover =
-      prevEl.status === 'missing' &&
-      (nextStatus === 'covered' || nextStatus === 'estimate');
+      normalizeStatus(prevEl.status) === 'missing' &&
+      (nextStatus === 'covered' || nextStatus === 'rough');
 
     if (didRecover) {
       setRecoveredNotice({ key: def.key, label: def.shortLabel });
@@ -419,6 +452,7 @@ export function InterviewScreen({
       [def.key]: {
         ...project.elements[def.key],
         answerText: combinedText,
+        answers: nextAnswers,
         status: nextStatus,
         followUpCount: nextFollowUpCount,
         isEstimateFlagged,
@@ -443,11 +477,13 @@ export function InterviewScreen({
       ...prev,
       currentElementIndex: nextIndex,
       activeFollowUpPrompt: nextFollowUpPrompt,
+      bulletsSeeded: false,
       elements: {
         ...prev.elements,
         [def.key]: {
           ...prev.elements[def.key],
           answerText: combinedText,
+          answers: nextAnswers,
           status: nextStatus,
           followUpCount: nextFollowUpCount,
           isEstimateFlagged,
@@ -461,6 +497,7 @@ export function InterviewScreen({
   const requestGeminiInterview = async (params: {
     activeIndex: number;
     latestUserText: string;
+    nextAnswers: string[];
     combinedText: string;
     isEstimateFlagged: boolean;
     skippedOrNotSure: boolean;
@@ -468,6 +505,7 @@ export function InterviewScreen({
     const {
       activeIndex,
       latestUserText,
+      nextAnswers,
       combinedText,
       isEstimateFlagged,
       skippedOrNotSure,
@@ -477,16 +515,19 @@ export function InterviewScreen({
 
     const earlierAnswers = ELEMENT_DEFINITIONS.filter(
       (d) =>
-        d.key !== def.key && project.elements[d.key].answerText.trim().length > 0,
-    ).map((d) => ({
-      key: d.key,
-      label: d.label,
-      status: project.elements[d.key].status,
-      answer: applyHiddenNamesPlainText(
-        project.elements[d.key].answerText,
-        project.hiddenNames,
-      ),
-    }));
+        d.key !== def.key &&
+        getCombinedElementAnswer(project.elements[d.key]).length > 0,
+    )
+      .slice(0, 6)
+      .map((d) => ({
+        key: d.key,
+        label: d.label.slice(0, 300),
+        status: normalizeStatus(project.elements[d.key].status),
+        answer: applyHiddenNamesPlainText(
+          getCombinedElementAnswer(project.elements[d.key]),
+          project.hiddenNames,
+        ).slice(0, 1000),
+      }));
 
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 8000);
@@ -500,36 +541,39 @@ export function InterviewScreen({
           projectTitle: applyHiddenNamesPlainText(
             project.projectTitle,
             project.hiddenNames,
-          ),
+          ).slice(0, 300),
           roleAtTime: applyHiddenNamesPlainText(
             project.roleAtTime,
             project.hiddenNames,
-          ),
+          ).slice(0, 300),
           currentElementKey: def.key,
-          currentElementLabel: def.label,
-          questionAsked: getLatestQuestionAsked(def.key),
+          currentElementLabel: def.label.slice(0, 300),
+          questionAsked: getLatestQuestionAsked(def.key).slice(0, 300),
           userAnswer: applyHiddenNamesPlainText(
             isEstimateFlagged && !skippedOrNotSure
-              ? `${latestUserText} (marked as rough estimate)`
+              ? `${latestUserText} (marked as rough)`
               : latestUserText,
             project.hiddenNames,
-          ),
+          ).slice(0, 2000),
           combinedAnswer: applyHiddenNamesPlainText(
             combinedText,
             project.hiddenNames,
-          ),
-          previousStatus: prevEl.status,
+          ).slice(0, 2000),
+          previousStatus: normalizeStatus(prevEl.status),
           followUpCount: prevEl.followUpCount,
           earlierAnswers,
         }),
       });
 
       if (!response.ok) {
+        if (response.status === 504) {
+          throw new Error('TIMEOUT');
+        }
         throw new Error(`HTTP ${response.status}`);
       }
 
       const data = (await response.json()) as {
-        status?: 'covered' | 'estimate' | 'missing';
+        status?: 'covered' | 'rough' | 'estimate' | 'missing';
         detail_recovered?: boolean;
         follow_up?: string | null;
         move_on?: boolean;
@@ -537,6 +581,7 @@ export function InterviewScreen({
 
       if (
         (data.status !== 'covered' &&
+          data.status !== 'rough' &&
           data.status !== 'estimate' &&
           data.status !== 'missing') ||
         typeof data.move_on !== 'boolean'
@@ -544,13 +589,16 @@ export function InterviewScreen({
         throw new Error('Malformed interview response');
       }
 
+      const normalizedApiStatus = normalizeStatus(data.status);
       const resolvedStatus =
-        isEstimateFlagged && data.status === 'covered' ? 'estimate' : data.status;
+        isEstimateFlagged && normalizedApiStatus === 'covered'
+          ? 'rough'
+          : normalizedApiStatus;
 
       const didRecover =
         Boolean(data.detail_recovered) ||
-        (prevEl.status === 'missing' &&
-          (resolvedStatus === 'covered' || resolvedStatus === 'estimate'));
+        (normalizeStatus(prevEl.status) === 'missing' &&
+          (resolvedStatus === 'covered' || resolvedStatus === 'rough'));
 
       if (didRecover) {
         setRecoveredNotice({ key: def.key, label: def.shortLabel });
@@ -562,7 +610,8 @@ export function InterviewScreen({
           : null;
 
       const canAskFollowUp = prevEl.followUpCount < 2;
-      const shouldAskFollowUp = !data.move_on && Boolean(followUpText) && canAskFollowUp;
+      const shouldAskFollowUp =
+        !data.move_on && Boolean(followUpText) && canAskFollowUp;
 
       const newMessages: ChatMessage[] = [];
       let nextIndex = activeIndex;
@@ -587,7 +636,7 @@ export function InterviewScreen({
           const transitionPrefix =
             followUpText && data.move_on
               ? followUpText
-              : resolvedStatus === 'covered' || resolvedStatus === 'estimate'
+              : resolvedStatus === 'covered' || resolvedStatus === 'rough'
                 ? "That's useful."
                 : skippedOrNotSure
                   ? "That's completely fine — we'll leave this open for now."
@@ -617,6 +666,7 @@ export function InterviewScreen({
         [def.key]: {
           ...project.elements[def.key],
           answerText: combinedText,
+          answers: nextAnswers,
           status: resolvedStatus,
           followUpCount: nextFollowUpCount,
           isEstimateFlagged,
@@ -646,11 +696,13 @@ export function InterviewScreen({
         ...prev,
         currentElementIndex: nextIndex,
         activeFollowUpPrompt: nextFollowUpPrompt,
+        bulletsSeeded: skippedOrNotSure ? prev.bulletsSeeded : false,
         elements: {
           ...prev.elements,
           [def.key]: {
             ...prev.elements[def.key],
             answerText: combinedText,
+            answers: nextAnswers,
             status: resolvedStatus,
             followUpCount: nextFollowUpCount,
             isEstimateFlagged,
@@ -662,7 +714,8 @@ export function InterviewScreen({
     } catch (err) {
       const reason =
         controller.signal.aborted ||
-        (err instanceof DOMException && err.name === 'AbortError')
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.message === 'TIMEOUT')
           ? 'timeout'
           : 'error';
       trackEvent('ai_fallback_used', { reason });
@@ -672,7 +725,7 @@ export function InterviewScreen({
     }
   };
 
-  const submitAnswer = async (rawText: string, forceEstimate = false) => {
+  const submitAnswer = async (rawText: string) => {
     const trimmed = rawText.trim();
     if (!trimmed || isCompletedAll || isThinking) return;
 
@@ -680,18 +733,28 @@ export function InterviewScreen({
     const def = ELEMENT_DEFINITIONS[activeIndex];
     const prevEl = project.elements[def.key];
 
-    const combinedText = prevEl.answerText.trim()
-      ? `${prevEl.answerText.trim()} ${trimmed}`
-      : trimmed;
+    const maskedAnswer = applyHiddenNamesPlainText(trimmed, project.hiddenNames);
+    const existingAnswers =
+      Array.isArray(prevEl.answers) && prevEl.answers.length > 0
+        ? prevEl.answers
+        : prevEl.answerText.trim()
+          ? [prevEl.answerText.trim()]
+          : [];
+    const nextAnswers = [...existingAnswers, maskedAnswer];
+    const combinedText = mergeElementAnswers(nextAnswers);
 
     const isEstimateFlagged =
-      prevEl.isEstimateFlagged || forceEstimate || hasEstimateWording(trimmed);
+      prevEl.isEstimateFlagged ||
+      pendingRoughElement === def.key ||
+      hasEstimateWording(maskedAnswer);
+
+    setPendingRoughElement(null);
 
     const userMessage: ChatMessage = {
       id: makeId('msg'),
       sender: 'user',
       elementKey: def.key,
-      text: trimmed,
+      text: maskedAnswer,
       kind: 'answer',
       timestamp: Date.now(),
     };
@@ -706,65 +769,68 @@ export function InterviewScreen({
     try {
       await requestGeminiInterview({
         activeIndex,
-        latestUserText: trimmed,
+        latestUserText: maskedAnswer,
+        nextAnswers,
         combinedText,
         isEstimateFlagged,
         skippedOrNotSure: false,
       });
     } catch {
-      applyRuleBasedOutcome(activeIndex, trimmed, combinedText, isEstimateFlagged);
+      applyRuleBasedOutcome(
+        activeIndex,
+        nextAnswers,
+        combinedText,
+        isEstimateFlagged,
+      );
     } finally {
       setIsThinking(false);
     }
   };
 
-  const handleQuickChip = async (chip: 'Not sure' | 'Estimate' | 'Skip') => {
+  const handleQuickChip = async (chipKey: ChipKey) => {
     if (isCompletedAll || isThinking) return;
     const activeIndex = project.currentElementIndex;
     const def = ELEMENT_DEFINITIONS[activeIndex];
     const prevEl = project.elements[def.key];
 
-    if (chip === 'Estimate') {
-      if (draft.trim().length > 0) {
-        void submitAnswer(draft, true);
-        return;
-      }
+    if (chipKey === 'rough') {
+      // Does NOT send. Focuses input, prefills contextual prefix, marks next answer approximate.
+      const prefix = def.key === 'result' ? 'About ' : 'Roughly, ';
+      setPendingRoughElement(def.key);
 
-      onUpdateProject((prev) => ({
-        ...prev,
-        activeFollowUpPrompt: ESTIMATE_FOLLOWUP_PROMPT,
-        elements: {
-          ...prev.elements,
-          [def.key]: {
-            ...prev.elements[def.key],
-            isEstimateFlagged: true,
-          },
-        },
-        messages: [
-          ...prev.messages,
-          {
-            id: makeId('msg'),
-            sender: 'user',
-            elementKey: def.key,
-            text: 'Estimate',
-            kind: 'chip',
-            timestamp: Date.now(),
-          },
-          {
-            id: makeId('msg'),
-            sender: 'interviewer',
-            elementKey: def.key,
-            text: ESTIMATE_FOLLOWUP_PROMPT,
-            kind: 'followUp',
-            timestamp: Date.now() + 1,
-          },
-        ],
-      }));
-      window.setTimeout(() => inputRef.current?.focus(), 60);
+      let nextDraft = prefix;
+      const existing = draft.trimStart();
+      if (existing.length > 0) {
+        if (/^(?:about|roughly,?)\s+/i.test(existing)) {
+          nextDraft = existing;
+        } else {
+          nextDraft = `${prefix}${existing}`;
+        }
+      }
+      setDraft(nextDraft);
+
+      window.setTimeout(() => {
+        const el = inputRef.current;
+        if (el) {
+          el.focus();
+          const len = nextDraft.length;
+          el.setSelectionRange(len, len);
+        }
+      }, 20);
       return;
     }
 
-    if (chip === 'Not sure') {
+    setPendingRoughElement(null);
+
+    const existingAnswers =
+      Array.isArray(prevEl.answers) && prevEl.answers.length > 0
+        ? prevEl.answers
+        : prevEl.answerText.trim()
+          ? [prevEl.answerText.trim()]
+          : [];
+    const combinedExisting = mergeElementAnswers(existingAnswers);
+
+    if (chipKey === 'not_sure') {
       trackEvent('question_skipped', { element: def.key });
       const chipMsg: ChatMessage = {
         id: makeId('msg'),
@@ -784,7 +850,8 @@ export function InterviewScreen({
         await requestGeminiInterview({
           activeIndex,
           latestUserText: "I'm not sure.",
-          combinedText: prevEl.answerText,
+          nextAnswers: existingAnswers,
+          combinedText: combinedExisting,
           isEstimateFlagged: prevEl.isEstimateFlagged,
           skippedOrNotSure: true,
         });
@@ -801,17 +868,17 @@ export function InterviewScreen({
     // "Skip" (or fallback for "Not sure")
     const nextIndex = findNextIndex(activeIndex);
     const ackText =
-      chip === 'Not sure'
+      chipKey === 'not_sure'
         ? "That's completely fine — we'll leave this open for now."
         : 'Skipped for now — no problem.';
 
     const nextMessages: ChatMessage[] = [];
-    if (chip === 'Skip') {
+    if (chipKey === 'skip') {
       nextMessages.push({
         id: makeId('msg'),
         sender: 'user',
         elementKey: def.key,
-        text: chip,
+        text: 'Skip',
         kind: 'chip',
         timestamp: Date.now(),
       });
@@ -840,7 +907,7 @@ export function InterviewScreen({
 
     const updatedStatus = evaluateElementStatus(
       def.key,
-      prevEl.answerText,
+      combinedExisting,
       prevEl.isEstimateFlagged,
       true,
     );
@@ -879,7 +946,9 @@ export function InterviewScreen({
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      void submitAnswer(draft);
+      if (!isThinking) {
+        void submitAnswer(draft);
+      }
     }
   };
 
@@ -960,7 +1029,7 @@ export function InterviewScreen({
               : 'bg-[#EFE6EA] text-[#7A6A72] cursor-not-allowed'
           }`}
         >
-          <span>I'm done, show my bullets</span>
+          <span>I&apos;m done, show my bullets</span>
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </button>
         {!stats.canFinish && (
@@ -979,6 +1048,8 @@ export function InterviewScreen({
       break;
     }
   }
+
+  const activeChips = getChipConfig(currentDef.key);
 
   return (
     <div className="min-h-[calc(100vh-3.5rem)]">
@@ -1052,10 +1123,16 @@ export function InterviewScreen({
             <div className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-[#EADFE3] pb-5">
               <div className="min-w-0">
                 <h1 className="font-display text-xl font-medium text-[#2A1A24] truncate sm:text-2xl">
-                  {project.projectTitle}
+                  <MaskedText
+                    text={project.projectTitle}
+                    hiddenNames={project.hiddenNames}
+                  />
                 </h1>
                 <p className="mt-0.5 text-xs text-[#6B5560]">
-                  {project.roleAtTime}
+                  <MaskedText
+                    text={project.roleAtTime}
+                    hiddenNames={project.hiddenNames}
+                  />
                   {project.hiddenNames.some((n) => n.original.trim()) && (
                     <>
                       {' · '}
@@ -1096,7 +1173,9 @@ export function InterviewScreen({
                       ref={
                         idx === lastInterviewerIndex ? questionTargetRef : undefined
                       }
-                      className="flex flex-col items-start"
+                      className={`flex flex-col items-start ${
+                        idx === lastInterviewerIndex ? 'animate-message-fade' : ''
+                      }`}
                     >
                       <div className="max-w-[94%] sm:max-w-[88%]">
                         <p className="mb-2 text-xs font-medium tracking-wide text-[#6B5560]">
@@ -1114,59 +1193,57 @@ export function InterviewScreen({
                       </div>
 
                       {/* Quick-reply chips under the active question */}
-                      {isLastMessage && !isCompletedAll && (
+                      {isLastMessage && !isCompletedAll && !isThinking && (
                         <div
                           className="mt-4 flex flex-wrap items-center gap-2.5"
                           role="group"
                           aria-label="Quick replies"
                         >
-                          {(['Not sure', 'Estimate', 'Skip'] as const).map(
-                            (chip) => {
-                              const meta = CHIP_META[chip];
-                              const showTooltip =
-                                hoveredChip === chip || focusedChip === chip;
+                          {activeChips.map((chip) => {
+                            const showTooltip =
+                              hoveredChip === chip.key ||
+                              focusedChip === chip.key;
 
-                              return (
-                                <div key={chip} className="relative">
-                                  <button
-                                    type="button"
-                                    aria-describedby={meta.id}
-                                    onClick={() => handleQuickChip(chip)}
-                                    onMouseEnter={() => setHoveredChip(chip)}
-                                    onMouseLeave={() =>
-                                      setHoveredChip((prev) =>
-                                        prev === chip ? null : prev,
-                                      )
-                                    }
-                                    onFocus={() => setFocusedChip(chip)}
-                                    onBlur={() =>
-                                      setFocusedChip((prev) =>
-                                        prev === chip ? null : prev,
-                                      )
-                                    }
-                                    className="inline-flex h-[40px] items-center justify-center rounded-full border-[1.5px] border-[#9C8A93] bg-[#FFFFFF] px-4 text-[15px] font-medium text-[#3D2C36] transition-colors duration-150 hover:border-[#5B2147] hover:bg-[#F4ECEF] focus-visible:outline-2 focus-visible:outline-[#5B2147] focus-visible:outline-offset-2 motion-reduce:transition-none whitespace-nowrap cursor-pointer"
-                                  >
-                                    {chip}
-                                  </button>
-                                  <span
-                                    id={meta.id}
-                                    role="tooltip"
-                                    className={
-                                      showTooltip
-                                        ? `pointer-events-none absolute top-full z-30 mt-2 w-max max-w-[240px] rounded-[8px] bg-[#2A1A24] px-3 py-1.5 text-xs font-normal leading-snug text-[#FBF7F4] shadow-[0_6px_18px_rgba(42,26,36,0.18)] ${
-                                            chip === 'Skip'
-                                              ? 'right-0 sm:left-0 sm:right-auto'
-                                              : 'left-0'
-                                          }`
-                                        : 'sr-only'
-                                    }
-                                  >
-                                    {meta.hint}
-                                  </span>
-                                </div>
-                              );
-                            },
-                          )}
+                            return (
+                              <div key={chip.key} className="relative">
+                                <button
+                                  type="button"
+                                  aria-describedby={chip.id}
+                                  onClick={() => void handleQuickChip(chip.key)}
+                                  onMouseEnter={() => setHoveredChip(chip.key)}
+                                  onMouseLeave={() =>
+                                    setHoveredChip((prev) =>
+                                      prev === chip.key ? null : prev,
+                                    )
+                                  }
+                                  onFocus={() => setFocusedChip(chip.key)}
+                                  onBlur={() =>
+                                    setFocusedChip((prev) =>
+                                      prev === chip.key ? null : prev,
+                                    )
+                                  }
+                                  className="inline-flex h-[40px] items-center justify-center rounded-full border-[1.5px] border-[#9C8A93] bg-[#FFFFFF] px-4 text-[15px] font-medium text-[#3D2C36] transition-colors duration-150 hover:border-[#5B2147] hover:bg-[#F4ECEF] focus-visible:outline-2 focus-visible:outline-[#5B2147] focus-visible:outline-offset-2 motion-reduce:transition-none whitespace-nowrap cursor-pointer"
+                                >
+                                  {chip.label}
+                                </button>
+                                <span
+                                  id={chip.id}
+                                  role="tooltip"
+                                  className={
+                                    showTooltip
+                                      ? `pointer-events-none absolute top-full z-30 mt-2 w-max max-w-[240px] rounded-[8px] bg-[#2A1A24] px-3 py-1.5 text-xs font-normal leading-snug text-[#FBF7F4] shadow-[0_6px_18px_rgba(42,26,36,0.18)] ${
+                                          chip.key === 'skip'
+                                            ? 'right-0 sm:left-0 sm:right-auto'
+                                            : 'left-0'
+                                        }`
+                                      : 'sr-only'
+                                  }
+                                >
+                                  {chip.hint}
+                                </span>
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -1196,12 +1273,39 @@ export function InterviewScreen({
                 );
               })}
 
-              {/* Calm interviewer thinking state while waiting up to 8s for Gemini */}
+              {/* AI Thinking Loader — Pen-stroke squiggle bubble in Plum #5B2147 */}
               {isThinking && (
-                <div className="flex flex-col items-start" aria-live="polite">
-                  <p className="font-display text-[19px] text-[#6B5560]">
-                    Thinking through your answer…
-                  </p>
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex flex-col items-start animate-message-fade"
+                >
+                  <span className="sr-only">Worklore is thinking</span>
+                  <div className="inline-flex items-center gap-3 rounded-[18px] border border-[#EADFE3] bg-[#FBF8F3] px-4 py-3">
+                    <svg
+                      width="36"
+                      height="16"
+                      viewBox="0 0 36 16"
+                      fill="none"
+                      aria-hidden="true"
+                      className="shrink-0 overflow-visible"
+                    >
+                      <path
+                        d="M2 10.5 C6 3, 10 3, 13.5 9.5 C16.5 14.5, 20.5 14, 24 7.5 C27 2.5, 31 4, 34 9.5"
+                        stroke="#5B2147"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        pathLength={1}
+                        className="animate-squiggle-draw"
+                      />
+                    </svg>
+                    <span className="text-[15px] leading-snug text-[#6B5560]">
+                      {thinkingSlow
+                        ? 'Taking a moment…'
+                        : 'Thinking about your answer…'}
+                    </span>
+                  </div>
                 </div>
               )}
 
@@ -1220,7 +1324,7 @@ export function InterviewScreen({
                         onClick={onFinishToReview}
                         className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#5B2147] px-5 py-2.5 text-xs font-medium text-white transition-colors hover:bg-[#4A1A3A] whitespace-nowrap cursor-pointer"
                       >
-                        <span>I'm done, show my bullets</span>
+                        <span>I&apos;m done, show my bullets</span>
                         <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     )}
@@ -1231,7 +1335,7 @@ export function InterviewScreen({
               <div ref={chatEndRef} />
             </div>
 
-            {/* Bottom Answer Composer — Soft Rounded Bar */}
+            {/* Bottom Answer Composer — Soft Rounded Bar (textarea stays usable while AI thinks) */}
             <div
               ref={composerTargetRef}
               className="sticky bottom-4 mt-auto rounded-[28px] border-[1.5px] border-[#9C8A93] bg-[#FBF8F3] px-4 py-2.5 shadow-[0_12px_32px_rgba(42,26,36,0.08)] transition-colors focus-within:border-[#5B2147]"
@@ -1240,7 +1344,9 @@ export function InterviewScreen({
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    void submitAnswer(draft);
+                    if (!isThinking) {
+                      void submitAnswer(draft);
+                    }
                   }}
                   className="flex items-end gap-3"
                 >
@@ -1252,12 +1358,11 @@ export function InterviewScreen({
                       ref={inputRef}
                       id="interview-answer"
                       rows={2}
-                      disabled={isThinking}
                       value={draft}
                       onChange={(e) => setDraft(e.target.value)}
                       onKeyDown={handleKeyDown}
                       placeholder={currentDef.placeholder}
-                      className="w-full resize-none border-0 bg-transparent px-2 py-2 text-[15px] leading-relaxed text-[#2A1A24] placeholder:text-[#7A6A72] placeholder:opacity-100 focus:outline-none focus-visible:outline-none disabled:opacity-60"
+                      className="w-full resize-none border-0 bg-transparent px-2 py-2 text-[15px] leading-relaxed text-[#2A1A24] placeholder:text-[#7A6A72] placeholder:opacity-100 focus:outline-none focus-visible:outline-none"
                     />
                   </div>
                   <button
@@ -1289,9 +1394,9 @@ export function InterviewScreen({
                 </div>
               )}
 
-              {!isCompletedAll && currentElement.isEstimateFlagged && (
+              {!isCompletedAll && isCurrentRoughMarked && (
                 <p className="px-2 pb-1 text-[11px] text-[#8A5A12]">
-                  Marked as estimate — share your rough best guess in your own words.
+                  Marked as rough — share your best guess in your own words.
                 </p>
               )}
             </div>

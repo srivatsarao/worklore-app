@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, CircleDot } from 'lucide-react';
 import { ElementStatus } from '../types/worklore';
 import { BrowserWindow } from './BrowserWindow';
 import { Arrow, Highlight, Strike } from './EditMarks';
+import { SectionHeading } from './SectionHeading';
 import { StatusIndicator } from './StatusIndicator';
 
 interface FeatureItem {
@@ -20,7 +21,7 @@ const FEATURES: FeatureItem[] = [
   {
     id: 'story-strength',
     heading: 'See your story come together',
-    body: "Don't guess whether you've said enough. Story strength shows what's covered, what's an estimate and what's missing, so you know exactly where to dig.",
+    body: "Don't guess whether you've said enough. Story strength shows what's covered, what's rough and what's missing, so you know exactly where to dig.",
   },
   {
     id: 'names-private',
@@ -83,16 +84,16 @@ function GuidedInterviewVisual() {
       </div>
 
       <div
-        className="flex flex-wrap items-center gap-2 pt-0.5"
+        className="flex items-center gap-2 pt-0.5"
         aria-label="Sample quick replies"
       >
-        <span className="rounded-full border border-[#EADFE3] bg-white px-3.5 py-1.5 text-xs font-medium text-[#6B5560]">
+        <span className="rounded-full border border-[#9C8A93] bg-white px-3.5 py-1.5 text-xs font-medium text-[#3D2C36] whitespace-nowrap">
           Not sure
         </span>
-        <span className="rounded-full border border-[#EADFE3] bg-white px-3.5 py-1.5 text-xs font-medium text-[#B7791F]">
-          Estimate
+        <span className="rounded-full border border-[#9C8A93] bg-white px-3.5 py-1.5 text-xs font-medium text-[#3D2C36] whitespace-nowrap">
+          Rough number
         </span>
-        <span className="rounded-full border border-[#EADFE3] bg-white px-3.5 py-1.5 text-xs font-medium text-[#6B5560]">
+        <span className="rounded-full border border-[#9C8A93] bg-white px-3.5 py-1.5 text-xs font-medium text-[#3D2C36] whitespace-nowrap">
           Skip
         </span>
       </div>
@@ -107,7 +108,7 @@ function StoryStrengthVisual() {
     { label: 'Your role', status: 'covered' },
     { label: 'Decisions and why', status: 'missing' },
     { label: 'What you did', status: 'covered' },
-    { label: 'Result', status: 'estimate' },
+    { label: 'Result', status: 'rough' },
   ];
 
   return (
@@ -142,9 +143,9 @@ function StoryStrengthVisual() {
           {rows.map((row) => (
             <li
               key={row.label}
-              className="flex items-center justify-between gap-3 py-2 text-sm"
+              className="flex items-center justify-between gap-3 py-2 text-sm whitespace-nowrap"
             >
-              <span className="text-[#2A1A24]">{row.label}</span>
+              <span className="text-[#2A1A24] whitespace-nowrap">{row.label}</span>
               <StatusIndicator status={row.status} />
             </li>
           ))}
@@ -291,20 +292,20 @@ export function WhatWorkloreDoes() {
 
   return (
     <section
+      id="features"
       aria-labelledby={`${baseId}-heading`}
-      className="bg-[#FBF7F4] py-16 sm:py-24"
+      className="bg-[#EFE6DA] py-[72px] md:py-[96px]"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-8">
-        <h2
+        <SectionHeading
           id={`${baseId}-heading`}
-          className="font-display text-2xl font-medium text-[#2A1A24] sm:text-3xl"
-        >
-          What Worklore does
-        </h2>
+          line1="From a vague memory"
+          line2="to a story you can use."
+        />
 
         {/* Desktop Two-Column Interactive Feature Showcase */}
         <div
-          className="mt-10 hidden md:grid md:grid-cols-12 md:items-start md:gap-10"
+          className="hidden md:grid md:grid-cols-12 md:items-start md:gap-10"
           onMouseEnter={() => setIsHovered(true)}
           onMouseLeave={() => setIsHovered(false)}
           onFocus={() => setIsFocused(true)}
@@ -319,7 +320,7 @@ export function WhatWorkloreDoes() {
             role="tablist"
             aria-label="What Worklore does"
             aria-orientation="vertical"
-            className="md:col-span-5 divide-y divide-[#EADFE3]"
+            className="md:col-span-5 divide-y divide-[#DDD1C5]"
           >
             {FEATURES.map((feature, idx) => {
               const isActive = idx === activeIndex;
@@ -343,7 +344,7 @@ export function WhatWorkloreDoes() {
                   className="group block w-full py-5 text-left transition-colors duration-150 cursor-pointer focus-visible:rounded-[8px]"
                 >
                   <span
-                    className={`block font-display text-xl font-medium transition-colors duration-200 ${
+                    className={`block font-display text-[20px] font-medium leading-[1.3] transition-colors duration-200 ${
                       isActive
                         ? 'text-[#2A1A24]'
                         : 'text-[#6B5560] group-hover:text-[#2A1A24]'
@@ -354,14 +355,14 @@ export function WhatWorkloreDoes() {
 
                   {isActive && (
                     <div className="mt-2.5 space-y-3.5">
-                      <p className="text-[15px] leading-relaxed text-[#6B5560]">
+                      <p className="font-sans text-[16px] leading-[1.6] text-[#6B5560]">
                         {feature.body}
                       </p>
 
                       {/* 2px 7-second progress bar under active feature */}
                       <div
                         aria-hidden="true"
-                        className="h-[2px] w-full overflow-hidden rounded-full bg-[#EADFE3]"
+                        className="h-[2px] w-full overflow-hidden rounded-full bg-[#DDD1C5]"
                       >
                         {prefersReducedMotion ? (
                           <div className="h-full w-full bg-[#5B2147]" />
@@ -389,13 +390,13 @@ export function WhatWorkloreDoes() {
             })}
           </div>
 
-          {/* Right: Realistic macOS BrowserWindow on a Sand #EFE6DA panel */}
+          {/* Right: Realistic macOS BrowserWindow on a Paper #FBF7F4 panel */}
           <div className="md:col-span-7">
             <div
               role="tabpanel"
               id={`${baseId}-panel-${activeFeature.id}`}
               aria-labelledby={`${baseId}-tab-${activeFeature.id}`}
-              className="rounded-[20px] border border-[#EADFE3] bg-[#EFE6DA] p-5 sm:p-7"
+              className="rounded-[20px] border border-[#EADFE3] bg-[#FBF7F4] p-5 sm:p-7"
             >
               <BrowserWindow>
                 <div
@@ -410,7 +411,7 @@ export function WhatWorkloreDoes() {
         </div>
 
         {/* Mobile Stacked Accordion (< 768px, no auto-advance) */}
-        <div className="mt-8 space-y-3 md:hidden">
+        <div className="space-y-3 md:hidden">
           {FEATURES.map((feature, idx) => {
             const isOpen = mobileOpenIndex === idx;
             return (
@@ -426,14 +427,14 @@ export function WhatWorkloreDoes() {
                 >
                   <div>
                     <span
-                      className={`block font-display text-lg font-medium ${
+                      className={`block font-display text-[20px] font-medium leading-[1.3] ${
                         isOpen ? 'text-[#2A1A24]' : 'text-[#6B5560]'
                       }`}
                     >
                       {feature.heading}
                     </span>
                     {isOpen && (
-                      <span className="mt-1.5 block text-sm leading-relaxed text-[#6B5560]">
+                      <span className="mt-1.5 block font-sans text-[16px] leading-[1.6] text-[#6B5560]">
                         {feature.body}
                       </span>
                     )}
@@ -452,7 +453,7 @@ export function WhatWorkloreDoes() {
                 </button>
 
                 {isOpen && (
-                  <div className="border-t border-[#EADFE3] bg-[#EFE6DA] p-3.5">
+                  <div className="border-t border-[#EADFE3] bg-[#FBF7F4] p-3.5">
                     <BrowserWindow>
                       <div className="p-4">{renderFeatureVisual(feature.id)}</div>
                     </BrowserWindow>

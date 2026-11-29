@@ -58,7 +58,7 @@ export function ExperiencesScreen({
     const lines = activeBullets
       .map((b) => composeBulletParts(b, record.hidden_names ?? []))
       .filter((c) => c.hasContent)
-      .map((c) => `• ${c.plainText}`);
+      .map((c) => `• ${c.copyText}`);
 
     if (lines.length === 0) return;
 

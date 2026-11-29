@@ -2,7 +2,7 @@ import { CheckCircle2, Circle, CircleDot } from 'lucide-react';
 import { ElementStatus } from '../types/worklore';
 
 interface StatusIndicatorProps {
-  status: ElementStatus;
+  status: ElementStatus | 'estimate';
   compact?: boolean;
 }
 
@@ -16,14 +16,14 @@ export function StatusIndicator({ status, compact = false }: StatusIndicatorProp
     );
   }
 
-  if (status === 'estimate') {
+  if (status === 'rough' || status === 'estimate') {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8A5A12] whitespace-nowrap shrink-0">
         <CircleDot
           className="h-3.5 w-3.5 shrink-0 text-[#B7791F]"
           aria-hidden="true"
         />
-        {!compact && <span>Estimate</span>}
+        {!compact && <span>Rough</span>}
       </span>
     );
   }

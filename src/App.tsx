@@ -11,6 +11,7 @@ import { ReviewScreen } from './components/ReviewScreen';
 import { SignInScreen } from './components/SignInScreen';
 import { StartScreen } from './components/StartScreen';
 import {
+  consumeInternalAnalyticsToast,
   consumePendingOAuthSignIn,
   identifyUser,
   resetAnalytics,
@@ -29,6 +30,7 @@ import {
   saveExperienceToCloud,
 } from './utils/experienceStorage';
 import {
+  applyHiddenNamesPlainText,
   clearProjectStorage,
   createEmptyProject,
   createOpeningMessages,
@@ -38,7 +40,6 @@ import {
   makeId,
   persistInterviewScrollY,
   saveProject,
-  seedBulletsFromElements,
 } from './utils/workloreEngine';
 
 const PENDING_SAVE_STORAGE_KEY = 'worklore.pendingSaveAfterAuth';
@@ -67,6 +68,15 @@ export default function App() {
   const [isSavingProject, setIsSavingProject] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [justSavedTitle, setJustSavedTitle] = useState<string | null>(null);
+  const [analyticsToast, setAnalyticsToast] = useState<string | null>(() =>
+    consumeInternalAnalyticsToast(),
+  );
+
+  useEffect(() => {
+    if (!analyticsToast) return;
+    const timer = window.setTimeout(() => setAnalyticsToast(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [analyticsToast]);
 
   useEffect(() => {
     saveProject(project);
@@ -243,9 +253,13 @@ export default function App() {
 
     updateProject((prev) => {
       const existing = prev.messages.length > 0;
+      const rules = data.hiddenNames;
       return {
         ...prev,
-        ...data,
+        projectTitle: applyHiddenNamesPlainText(data.projectTitle, rules),
+        roleAtTime: applyHiddenNamesPlainText(data.roleAtTime, rules),
+        pastedNotes: applyHiddenNamesPlainText(data.pastedNotes, rules),
+        hiddenNames: rules,
         screen: 'interview',
         currentElementIndex: existing ? prev.currentElementIndex : 0,
         interviewScrollY: existing ? prev.interviewScrollY : null,
@@ -267,20 +281,12 @@ export default function App() {
             .coveredOrEstimateCount,
         });
       }
-      trackEvent('bullets_generated');
     }
 
-    updateProject((prev) => {
-      const bullets = prev.bulletsSeeded
-        ? prev.bullets
-        : seedBulletsFromElements(prev.elements);
-      return {
-        ...prev,
-        screen: 'review',
-        bullets,
-        bulletsSeeded: true,
-      };
-    });
+    updateProject((prev) => ({
+      ...prev,
+      screen: 'review',
+    }));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -506,6 +512,16 @@ export default function App() {
         open={privacyModalOpen}
         onClose={() => setPrivacyModalOpen(false)}
       />
+
+      {analyticsToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 rounded-[10px] bg-[#2A1A24] px-4 py-2.5 text-xs font-medium text-[#FBF7F4] shadow-[0_12px_28px_rgba(42,26,36,0.22)]"
+        >
+          {analyticsToast}
+        </div>
+      )}
     </div>
   );
 }

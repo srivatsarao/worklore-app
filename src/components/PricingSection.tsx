@@ -2,6 +2,7 @@ import { FormEvent, useState } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import { trackEvent } from '../lib/analytics';
 import { joinProWaitlist } from '../utils/experienceStorage';
+import { SectionHeading } from './SectionHeading';
 
 interface PricingSectionProps {
   onStartNew: () => void;
@@ -45,23 +46,16 @@ export function PricingSection({ onStartNew }: PricingSectionProps) {
     <section
       id="pricing"
       aria-labelledby="pricing-heading"
-      className="bg-[#FBF7F4] py-16 sm:py-24"
+      className="bg-[#FBF7F4] py-[72px] md:py-[96px]"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-8">
-        <div className="max-w-2xl">
-          <h2
-            id="pricing-heading"
-            className="font-display text-2xl font-medium text-[#2A1A24] sm:text-3xl"
-          >
-            Simple pricing
-          </h2>
-          <p className="mt-2.5 text-base leading-relaxed text-[#6B5560]">
-            Start rebuilding your projects for free. Join the Pro waitlist if
-            you want early access when paid features launch.
-          </p>
-        </div>
+        <SectionHeading
+          id="pricing-heading"
+          line1="Start free."
+          line2="Upgrade only if you need more."
+        />
 
-        <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           {/* Free Card on Paper */}
           <div className="flex flex-col justify-between rounded-[16px] border border-[#EADFE3] bg-[#FBF7F4] p-6 sm:p-8">
             <div>

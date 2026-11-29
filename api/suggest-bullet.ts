@@ -5,19 +5,19 @@ import {
   SUGGEST_BULLET_SYSTEM_INSTRUCTION,
   withTimeout,
 } from './_lib/gemini.js';
-
-interface ApiRequest {
-  method?: string;
-  body?: unknown;
-}
-
-interface ApiResponse {
-  status: (code: number) => ApiResponse;
-  json: (payload: unknown) => void;
-}
+import {
+  enforceApiSecurity,
+  exceedsMaxChars,
+  MAX_ELEMENT_ANSWER_CHARS,
+  MAX_LABEL_CHARS,
+  SecurityRequest,
+  SecurityResponse,
+} from './_lib/security.js';
 
 interface SuggestBulletRequestBody {
   verb?: string;
+  bulletType?: string;
+  currentText?: string;
   what?: string;
   how?: string;
   result?: string;
@@ -36,9 +36,11 @@ export interface SuggestBulletGeminiResponse {
   sources: string[];
 }
 
-export default async function handler(req: ApiRequest, res: ApiResponse) {
-  if (req.method !== 'POST') {
-    res.status(405).json({ error: 'Method not allowed' });
+export default async function handler(
+  req: SecurityRequest,
+  res: SecurityResponse,
+) {
+  if (!enforceApiSecurity(req, res)) {
     return;
   }
 
@@ -48,27 +50,50 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return;
   }
 
-  const ai = getGeminiClient();
-  if (!ai) {
-    res.status(503).json({ error: 'GEMINI_API_KEY is not configured' });
+  const { answers } = body;
+
+  if (
+    exceedsMaxChars(body.verb, MAX_LABEL_CHARS) ||
+    exceedsMaxChars(body.bulletType, MAX_LABEL_CHARS) ||
+    exceedsMaxChars(body.currentText, 1000) ||
+    exceedsMaxChars(body.what, 1000) ||
+    exceedsMaxChars(body.how, 1000) ||
+    exceedsMaxChars(body.result, 1000) ||
+    exceedsMaxChars(answers.goal, MAX_ELEMENT_ANSWER_CHARS) ||
+    exceedsMaxChars(answers.problem, MAX_ELEMENT_ANSWER_CHARS) ||
+    exceedsMaxChars(answers.role, MAX_ELEMENT_ANSWER_CHARS) ||
+    exceedsMaxChars(answers.decisions, MAX_ELEMENT_ANSWER_CHARS) ||
+    exceedsMaxChars(answers.what_you_did, MAX_ELEMENT_ANSWER_CHARS) ||
+    exceedsMaxChars(answers.result, MAX_ELEMENT_ANSWER_CHARS)
+  ) {
+    res.status(413).json({ error: 'Request field exceeds allowed length' });
     return;
   }
 
-  const { answers } = body;
+  const ai = getGeminiClient();
+  if (!ai) {
+    console.error('[api/suggest-bullet] GEMINI_API_KEY is not configured');
+    res.status(503).json({ error: 'AI unavailable' });
+    return;
+  }
+
+  const verbValue = typeof body.verb === 'string' ? body.verb.trim() : '';
   const prompt = [
-    'Current bullet draft parts:',
-    `- Action verb: ${(body.verb ?? 'Led').slice(0, 40)}`,
-    `- What: ${(body.what ?? '').slice(0, 500) || '(blank)'}`,
-    `- How: ${(body.how ?? '').slice(0, 500) || '(blank)'}`,
-    `- Result: ${(body.result ?? '').slice(0, 500) || '(missing)'}`,
+    body.bulletType ? `Bullet focus: ${body.bulletType}` : '',
+    'Current bullet draft:',
+    verbValue ? `- Action verb: ${verbValue}` : '- Action verb: (choose from verbs used in answers)',
+    body.currentText ? `- Draft text: ${body.currentText}` : '',
+    body.what ? `- What: ${body.what}` : '',
+    body.how ? `- How: ${body.how}` : '',
+    body.result ? `- Result: ${body.result}` : '',
     '',
     "User's project answers (use ONLY words, facts, and numbers from these):",
-    `- what_you_did: ${(answers.what_you_did ?? '').slice(0, 2000) || '(missing)'}`,
-    `- decisions: ${(answers.decisions ?? '').slice(0, 2000) || '(missing)'}`,
-    `- result: ${(answers.result ?? '').slice(0, 2000) || '(missing)'}`,
-    answers.role ? `- role: ${answers.role.slice(0, 1000)}` : '',
-    answers.goal ? `- goal: ${answers.goal.slice(0, 1000)}` : '',
-    answers.problem ? `- problem: ${answers.problem.slice(0, 1000)}` : '',
+    `- what_you_did: ${answers.what_you_did?.trim() || '(missing)'}`,
+    `- decisions: ${answers.decisions?.trim() || '(missing)'}`,
+    `- result: ${answers.result?.trim() || '(missing)'}`,
+    answers.role?.trim() ? `- role: ${answers.role.trim()}` : '',
+    answers.goal?.trim() ? `- goal: ${answers.goal.trim()}` : '',
+    answers.problem?.trim() ? `- problem: ${answers.problem.trim()}` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -88,13 +113,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     const rawText = (response.text ?? '').trim();
     if (!rawText) {
-      res.status(502).json({ error: 'Empty response from Gemini' });
+      console.error('[api/suggest-bullet] Empty response from Gemini');
+      res.status(502).json({ error: 'AI unavailable' });
       return;
     }
 
     const parsed = JSON.parse(rawText) as Partial<SuggestBulletGeminiResponse>;
     if (typeof parsed.bullet !== 'string' || !parsed.bullet.trim()) {
-      res.status(502).json({ error: 'Invalid bullet suggestion from Gemini' });
+      console.error('[api/suggest-bullet] Invalid JSON from Gemini:', rawText);
+      res.status(502).json({ error: 'AI unavailable' });
       return;
     }
 
@@ -107,7 +134,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       sources: validSources,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Gemini request failed';
-    res.status(504).json({ error: message });
+    console.error('[api/suggest-bullet] Gemini error:', err);
+    res.status(504).json({ error: 'AI unavailable' });
   }
 }

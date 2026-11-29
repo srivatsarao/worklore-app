@@ -1,14 +1,11 @@
-import {
-  ArrowRight,
-  EyeOff,
-  MessagesSquare,
-  ShieldCheck,
-} from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { ScreenId } from '../types/worklore';
 import { CursiveTexture, Swoosh } from './EditMarks';
 import { FaqSection } from './FaqSection';
 import { HeroPreview } from './HeroPreview';
+import { InterviewDemoSection } from './InterviewDemoSection';
 import { PricingSection } from './PricingSection';
+import { SectionHeading } from './SectionHeading';
 import { WhatWorkloreDoes } from './WhatWorkloreDoes';
 
 interface HomepageScreenProps {
@@ -21,19 +18,19 @@ interface HomepageScreenProps {
 
 const HOW_IT_WORKS_STEPS = [
   {
-    number: '1',
+    number: '01',
     title: 'Pick one past project',
-    body: 'Add a title, your role and any client names you want swapped out.',
+    body: 'Name it, add your role, and list any client names to hide. A half-remembered resume line is enough to start.',
   },
   {
-    number: '2',
-    title: 'Answer friendly questions',
-    body: "Talk through what happened while Story strength shows what's missing.",
+    number: '02',
+    title: 'Answer one question at a time',
+    body: "Worklore asks about the goal, your decisions and the result, and follows up when something's missing. Story strength shows what you've covered.",
   },
   {
-    number: '3',
-    title: 'Get 3 resume bullets in your own words',
-    body: 'Shape your own words into resume lines with nothing invented.',
+    number: '03',
+    title: 'Get 3 resume bullets',
+    body: 'In your own words, built only from your answers, with estimates labelled. Edit them, copy them, or save the project for later.',
   },
 ];
 
@@ -43,14 +40,20 @@ export function HomepageScreen({
   resumableTitle,
   onResumeDraft,
 }: HomepageScreenProps) {
+  const fullResumableName = (resumableTitle || 'your project').trim();
+  const truncatedResumableName =
+    fullResumableName.length > 28
+      ? `${fullResumableName.slice(0, 28).trimEnd()}…`
+      : fullResumableName;
+
   return (
     <main>
       {/* b) Hero Section (Paper #FBF7F4) — overflow-hidden crops bottom of browser window cleanly */}
       <section className="relative overflow-hidden bg-[#FBF7F4]">
         <div className="mx-auto max-w-6xl px-4 pt-10 sm:px-8 sm:pt-14 lg:pt-14">
-          <div className="grid grid-cols-1 items-start gap-10 lg:h-[530px] lg:grid-cols-[auto_minmax(0,1fr)] lg:items-start lg:gap-[clamp(64px,7vw,120px)]">
-            {/* Left: Editorial Hero Copy (never shrinks) */}
-            <div className="flex flex-col justify-start pb-2 lg:pb-8">
+          <div className="grid grid-cols-1 items-start gap-10 lg:h-[530px] lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-[clamp(64px,7vw,120px)]">
+            {/* Left: Editorial Hero Copy */}
+            <div className="flex min-w-0 flex-col justify-start pb-2 lg:pb-8">
               <h1 className="font-display text-[clamp(3rem,5.2vw,4.5rem)] font-medium leading-[1.02] tracking-[-0.025em] text-[#2A1A24]">
                 <span className="sr-only">
                   Remember what you actually achieved.
@@ -85,7 +88,7 @@ export function HomepageScreen({
                 </span>
               </p>
 
-              <div className="mt-9 flex flex-wrap items-center gap-5">
+              <div className="mt-9 flex min-w-0 flex-wrap items-center gap-x-5 gap-y-3">
                 <button
                   type="button"
                   onClick={onStartNew}
@@ -99,15 +102,17 @@ export function HomepageScreen({
                   <button
                     type="button"
                     onClick={onResumeDraft}
-                    className="text-base font-medium text-[#5B2147] underline decoration-[#EADFE3] underline-offset-4 transition-colors duration-150 hover:text-[#8E3870] hover:decoration-[#8E3870] cursor-pointer"
+                    title={`Continue: ${fullResumableName}`}
+                    aria-label={`Continue: ${fullResumableName}`}
+                    className="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-left text-base font-medium text-[#5B2147] underline decoration-[#EADFE3] underline-offset-4 transition-colors duration-150 hover:text-[#8E3870] hover:decoration-[#8E3870] cursor-pointer"
                   >
-                    Continue: {resumableTitle || 'your project'}
+                    Continue: {truncatedResumableName}
                   </button>
                 )}
               </div>
             </div>
 
-            {/* Right: Static macOS BrowserWindow shrinks to fit inside container right edge */}
+            {/* Right: Scaled 760px macOS BrowserWindow shrinks proportionally inside container right edge */}
             <div className="-mx-4 min-w-0 px-4 pt-3 -mt-3 max-h-[420px] overflow-hidden lg:mx-0 lg:px-0 lg:pt-0 lg:mt-0 lg:max-h-none lg:overflow-visible">
               <HeroPreview />
             </div>
@@ -133,117 +138,56 @@ export function HomepageScreen({
         </div>
       </section>
 
-      {/* d) How it works (Blush #F9E8F2) — consistent equal-height cards */}
-      <section className="border-y border-[#EDB2D4]/70 bg-[#F9E8F2] py-16 sm:py-24">
+      {/* d) How it works (Paper #FBF7F4) — editorial three-column layout */}
+      <section
+        id="how-it-works"
+        aria-labelledby="how-it-works-heading"
+        className="bg-[#FBF7F4] py-[72px] md:py-[96px]"
+      >
         <div className="mx-auto max-w-6xl px-4 sm:px-8">
-          <h2 className="font-display text-2xl font-medium text-[#2A1A24] sm:text-3xl">
-            How it works
-          </h2>
+          <SectionHeading
+            id="how-it-works-heading"
+            line1="Start with one project."
+            line2="Worklore draws out the rest."
+          />
 
-          <div className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-[1fr_auto_1fr_auto_1fr] md:items-stretch md:gap-4">
+          <div className="grid grid-cols-1 divide-y divide-[#EADFE3] md:grid-cols-[repeat(3,minmax(0,1fr))] md:divide-x md:divide-y-0">
             {HOW_IT_WORKS_STEPS.map((step, idx) => (
-              <div key={step.number} className="contents">
-                <div className="flex h-full min-h-[220px] flex-col rounded-[16px] border border-[#EDB2D4] bg-[#FBF7F4] p-8">
-                  <span className="font-display text-[15px] font-medium text-[#8E3870] tabular-nums">
-                    {step.number}
-                  </span>
-                  <h3 className="mt-4 font-display text-[22px] font-medium leading-snug text-[#2A1A24]">
-                    {step.title}
-                  </h3>
-                  <p className="mt-2.5 text-[17px] leading-[1.6] text-[#6B5560]">
-                    {step.body}
-                  </p>
-                </div>
-
-                {idx < HOW_IT_WORKS_STEPS.length - 1 && (
-                  <div
-                    aria-hidden="true"
-                    className="hidden items-center justify-center self-center md:flex"
-                  >
-                    <ArrowRight
-                      className="h-5 w-5 text-[#8E3870]"
-                      strokeWidth={1.5}
-                    />
-                  </div>
-                )}
+              <div
+                key={step.number}
+                className={
+                  idx === 0
+                    ? 'pb-[32px] md:py-0 md:pl-0 md:pr-[40px]'
+                    : idx === HOW_IT_WORKS_STEPS.length - 1
+                      ? 'pt-[32px] md:py-0 md:pl-[40px] md:pr-0'
+                      : 'py-[32px] md:py-0 md:px-[40px]'
+                }
+              >
+                <p className="font-display text-[44px] font-normal leading-none text-[#D9C3D0] tabular-nums">
+                  {step.number}
+                </p>
+                <h3 className="mt-[12px] font-display text-[22px] font-medium leading-[1.25] text-[#2A1A24]">
+                  {step.title}
+                </h3>
+                <p className="mt-[14px] max-w-[32ch] font-sans text-[16px] font-normal leading-[1.6] text-[#6B5560]">
+                  {step.body}
+                </p>
               </div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* e) Feature tabs (Paper #FBF7F4) */}
+      {/* e) Feature tabs (Sand #EFE6DA) */}
       <WhatWorkloreDoes />
 
-      {/* f) "Why Worklore" (Sand #EFE6DA) — clean cards, zero edit marks */}
-      <section
-        aria-labelledby="why-worklore-heading"
-        className="border-y border-[#EADFE3] bg-[#EFE6DA] py-16 sm:py-24"
-      >
-        <div className="mx-auto max-w-6xl px-4 sm:px-8">
-          <h2
-            id="why-worklore-heading"
-            className="font-display text-2xl font-medium text-[#2A1A24] sm:text-3xl"
-          >
-            Why Worklore
-          </h2>
-
-          <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-3">
-            <div className="rounded-[16px] border border-[#EADFE3] bg-[#FBF7F4] p-6">
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#EADFE3] bg-[#F9E8F2] text-[#5B2147]">
-                <MessagesSquare
-                  className="h-5 w-5"
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-              </span>
-              <h3 className="mt-5 font-display text-xl font-medium text-[#2A1A24]">
-                It asks, you answer
-              </h3>
-              <p className="mt-2.5 text-sm leading-relaxed text-[#6B5560]">
-                Worklore interviews you; it doesn&apos;t write for you.
-              </p>
-            </div>
-
-            <div className="rounded-[16px] border border-[#EADFE3] bg-[#FBF7F4] p-6">
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#EADFE3] bg-[#F9E8F2] text-[#5B2147]">
-                <ShieldCheck
-                  className="h-5 w-5"
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-              </span>
-              <h3 className="mt-5 font-display text-xl font-medium text-[#2A1A24]">
-                Never invents a number
-              </h3>
-              <p className="mt-2.5 text-sm leading-relaxed text-[#6B5560]">
-                Every figure comes from your answers.
-              </p>
-            </div>
-
-            <div className="rounded-[16px] border border-[#EADFE3] bg-[#FBF7F4] p-6">
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#EADFE3] bg-[#F9E8F2] text-[#5B2147]">
-                <EyeOff
-                  className="h-5 w-5"
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-              </span>
-              <h3 className="mt-5 font-display text-xl font-medium text-[#2A1A24]">
-                Names stay private
-              </h3>
-              <p className="mt-2.5 text-sm leading-relaxed text-[#6B5560]">
-                Client and company names become industries.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
+      {/* f) Animated interview demo (Berry #8E3870) */}
+      <InterviewDemoSection />
 
       {/* g) Pricing (Paper #FBF7F4) */}
       <PricingSection onStartNew={onStartNew} />
 
-      {/* h) FAQ Accordion (Paper #FBF7F4) */}
+      {/* h) FAQ Accordion (Sand #EFE6DA) */}
       <FaqSection />
 
       {/* i) Closing CTA (Aubergine #2D0C21 + cursive texture) */}
@@ -251,7 +195,7 @@ export function HomepageScreen({
         <CursiveTexture />
 
         <div className="relative z-10 mx-auto max-w-3xl px-4 py-16 text-center sm:px-8 sm:py-24">
-          <h2 className="font-display text-3xl font-medium leading-[1.25] text-[#FBF7F4] sm:text-4xl [text-wrap:balance]">
+          <h2 className="w-[729px] font-display text-[45px] font-medium leading-[1.25] text-[#FBF7F4] [text-wrap:balance]">
             Your best work is already{' '}
             <Swoosh color="lime" className="whitespace-nowrap">
               behind you.

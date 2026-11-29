@@ -3,6 +3,31 @@ import { ElementKey, ElementStatus } from '../types/worklore';
 
 let analyticsInitialized = false;
 let lastIdentifiedUserId: string | null = null;
+let pendingInternalToast: string | null = null;
+
+function processInternalQueryParam(): '1' | '0' | null {
+  if (typeof window === 'undefined') return null;
+  const url = new URL(window.location.href);
+  const param = url.searchParams.get('internal');
+  if (param !== '1' && param !== '0') {
+    return null;
+  }
+
+  url.searchParams.delete('internal');
+  const nextSearch = url.searchParams.toString();
+  const cleanUrl = `${url.pathname}${nextSearch ? `?${nextSearch}` : ''}${url.hash}`;
+  window.history.replaceState(window.history.state, '', cleanUrl);
+
+  pendingInternalToast =
+    param === '1' ? 'Analytics off on this browser.' : 'Analytics on.';
+  return param;
+}
+
+export function consumeInternalAnalyticsToast(): string | null {
+  const message = pendingInternalToast;
+  pendingInternalToast = null;
+  return message;
+}
 
 export interface AnalyticsEventMap {
   interview_started: undefined;
@@ -52,6 +77,8 @@ export function initAnalytics(): void {
     return;
   }
 
+  const internalSwitch = processInternalQueryParam();
+
   const key = import.meta.env.VITE_POSTHOG_KEY?.trim();
   if (!key) {
     return;
@@ -61,13 +88,26 @@ export function initAnalytics(): void {
     api_host: '/ingest',
     ui_host: 'https://eu.posthog.com',
     autocapture: false,
-    capture_pageview: true,
+    capture_pageview: internalSwitch !== '1',
     capture_pageleave: true,
     person_profiles: 'identified_only',
     session_recording: {
       maskAllInputs: true,
     },
+    loaded: (ph) => {
+      if (internalSwitch === '1') {
+        ph.opt_out_capturing();
+      } else if (internalSwitch === '0') {
+        ph.opt_in_capturing();
+      }
+    },
   });
+
+  if (internalSwitch === '1') {
+    posthog.opt_out_capturing();
+  } else if (internalSwitch === '0') {
+    posthog.opt_in_capturing();
+  }
 
   analyticsInitialized = true;
 }

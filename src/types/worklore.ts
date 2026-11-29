@@ -8,7 +8,7 @@ export type ElementKey =
   | 'actions'
   | 'result';
 
-export type ElementStatus = 'covered' | 'estimate' | 'missing';
+export type ElementStatus = 'covered' | 'rough' | 'missing';
 
 export interface HiddenNameRule {
   id: string;
@@ -19,6 +19,7 @@ export interface HiddenNameRule {
 export interface StoryElementState {
   key: ElementKey;
   answerText: string;
+  answers: string[];
   status: ElementStatus;
   followUpCount: number;
   isEstimateFlagged: boolean;
@@ -35,27 +36,69 @@ export interface ChatMessage {
 }
 
 export const ACTION_VERBS = [
-  'Led',
   'Built',
-  'Redesigned',
+  'Owned',
+  'Chose',
+  'Mapped',
+  'Shipped',
+  'Designed',
+  'Created',
+  'Implemented',
+  'Added',
   'Launched',
   'Reduced',
+  'Cut',
   'Increased',
   'Improved',
   'Streamlined',
-  'Owned',
+  'Redesigned',
+  'Migrated',
+  'Automated',
+  'Resolved',
+  'Delivered',
+  'Scoped',
+  'Prioritized',
+  'Integrated',
+  'Deployed',
+  'Refactored',
+  'Partnered',
+  'Coordinated',
+  'Wrote',
+  'Updated',
+  'Fixed',
+  'Tested',
+  'Analyzed',
+  'Documented',
+  'Maintained',
+  'Supported',
+  'Interviewed',
+  'Evaluated',
+  'Audited',
+  'Configured',
   'Drove',
+  'Led',
+  'Managed',
+  'Directed',
+  'Headed',
+  'Spearheaded',
+  'Oversaw',
 ] as const;
 
-export type ActionVerb = (typeof ACTION_VERBS)[number];
+export type ActionVerb = string;
+
+export type BulletType = 'result' | 'decision' | 'ownership';
 
 export interface ResumeBullet {
   id: string;
-  verb: ActionVerb;
+  type: BulletType;
+  verb: string;
+  text: string;
   what: string;
   how: string;
   result: string;
   isActive: boolean;
+  source: 'ai' | 'fallback';
+  hasEstimate: boolean;
   acceptedBullet?: string | null;
   acceptedSources?: string[];
 }
@@ -86,7 +129,7 @@ export interface SavedExperienceRecord {
   pasted_notes: string;
   hidden_names: HiddenNameRule[];
   answers: Record<ElementKey, string>;
-  statuses: Record<ElementKey, ElementStatus>;
+  statuses: Record<ElementKey, ElementStatus | 'estimate'>;
   story_strength: number;
   missing_elements: string[];
   elements_state: Record<ElementKey, StoryElementState>;

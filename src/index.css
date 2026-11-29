@@ -111,14 +111,59 @@
   stroke-dashoffset: 0;
 }
 
+@keyframes squiggleDraw {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0.45;
+  }
+  55% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  80% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -1;
+    opacity: 0.45;
+  }
+}
+
+.animate-squiggle-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: squiggleDraw 1.2s ease-in-out infinite;
+}
+
+@keyframes messageFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-message-fade {
+  animation: messageFadeIn 150ms ease-out forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
   .animate-recover,
   .animate-feature-progress,
-  .animate-soft-fade {
+  .animate-soft-fade,
+  .animate-message-fade {
     animation: none;
+    opacity: 1;
+  }
+  .animate-squiggle-draw {
+    animation: none;
+    stroke-dashoffset: 0;
+    opacity: 1;
   }
   .edit-mark-stroke {
     stroke-dashoffset: 0;
