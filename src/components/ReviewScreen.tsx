@@ -10,6 +10,8 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
   X,
 } from 'lucide-react';
@@ -62,6 +64,21 @@ interface GeneratedBulletPayload {
   has_estimate: boolean;
 }
 
+const BULLET_FEEDBACK_REASONS = [
+  'Not what I did',
+  'Number is wrong',
+  'Overstates my role',
+  'Too vague',
+  'Wording',
+] as const;
+
+type BulletFeedbackReason = (typeof BULLET_FEEDBACK_REASONS)[number];
+
+interface BulletFeedbackState {
+  rating: 'up' | 'down';
+  reasons: BulletFeedbackReason[];
+}
+
 export function ReviewScreen({
   project,
   isSavingProject = false,
@@ -87,12 +104,26 @@ export function ReviewScreen({
   const [suggestionNotices, setSuggestionNotices] = useState<
     Record<string, string>
   >({});
+  const [bulletFeedback, setBulletFeedback] = useState<
+    Record<string, BulletFeedbackState>
+  >({});
 
   const storyRefs = useRef<Partial<Record<ElementKey, HTMLDivElement | null>>>(
     {},
   );
   const bulletFieldStartRef = useRef<Record<string, string>>({});
   const generationInFlightRef = useRef(false);
+  const feedbackTimersRef = useRef<Record<string, number>>({});
+  const pendingFeedbackPayloadRef = useRef<
+    Record<
+      string,
+      {
+        bullet_type: BulletType;
+        rating: 'up' | 'down';
+        reasons: BulletFeedbackReason[];
+      }
+    >
+  >({});
 
   const allMaskedAnswersText = useMemo(
     () => buildAllMaskedAnswersText(project.elements, project.hiddenNames),
@@ -305,6 +336,109 @@ export function ReviewScreen({
     const timer = window.setTimeout(() => setCopied(false), 2500);
     return () => window.clearTimeout(timer);
   }, [copied]);
+
+  const flushPendingFeedback = useCallback(() => {
+    const timers = feedbackTimersRef.current;
+    const payloads = pendingFeedbackPayloadRef.current;
+    Object.keys(timers).forEach((bulletId) => {
+      window.clearTimeout(timers[bulletId]);
+      delete timers[bulletId];
+      const payload = payloads[bulletId];
+      if (payload) {
+        delete payloads[bulletId];
+        trackEvent('bullet_feedback', payload);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('pagehide', flushPendingFeedback);
+    return () => {
+      window.removeEventListener('pagehide', flushPendingFeedback);
+      flushPendingFeedback();
+    };
+  }, [flushPendingFeedback]);
+
+  const scheduleDownFeedbackEvent = useCallback(
+    (
+      bulletId: string,
+      bulletType: BulletType,
+      reasons: BulletFeedbackReason[],
+      delayMs: number,
+    ) => {
+      if (feedbackTimersRef.current[bulletId]) {
+        window.clearTimeout(feedbackTimersRef.current[bulletId]);
+      }
+      pendingFeedbackPayloadRef.current[bulletId] = {
+        bullet_type: bulletType,
+        rating: 'down',
+        reasons: [...reasons],
+      };
+      feedbackTimersRef.current[bulletId] = window.setTimeout(() => {
+        delete feedbackTimersRef.current[bulletId];
+        const payload = pendingFeedbackPayloadRef.current[bulletId];
+        delete pendingFeedbackPayloadRef.current[bulletId];
+        if (payload) {
+          trackEvent('bullet_feedback', payload);
+        }
+      }, delayMs);
+    },
+    [],
+  );
+
+  const handleBulletRating = (bullet: ResumeBullet, rating: 'up' | 'down') => {
+    const existing = bulletFeedback[bullet.id];
+
+    if (rating === 'up') {
+      if (feedbackTimersRef.current[bullet.id]) {
+        window.clearTimeout(feedbackTimersRef.current[bullet.id]);
+        delete feedbackTimersRef.current[bullet.id];
+      }
+      delete pendingFeedbackPayloadRef.current[bullet.id];
+
+      if (existing?.rating === 'up') return;
+
+      setBulletFeedback((prev) => ({
+        ...prev,
+        [bullet.id]: { rating: 'up', reasons: [] },
+      }));
+      trackEvent('bullet_feedback', {
+        bullet_type: bullet.type,
+        rating: 'up',
+        reasons: [],
+      });
+      return;
+    }
+
+    if (existing?.rating === 'down') return;
+
+    setBulletFeedback((prev) => ({
+      ...prev,
+      [bullet.id]: { rating: 'down', reasons: [] },
+    }));
+    scheduleDownFeedbackEvent(bullet.id, bullet.type, [], 1500);
+  };
+
+  const handleToggleFeedbackReason = (
+    bullet: ResumeBullet,
+    reason: BulletFeedbackReason,
+  ) => {
+    const existing = bulletFeedback[bullet.id];
+    const currentReasons = existing?.reasons ?? [];
+    const nextReasons = currentReasons.includes(reason)
+      ? currentReasons.filter((r) => r !== reason)
+      : [...currentReasons, reason];
+
+    setBulletFeedback((prev) => ({
+      ...prev,
+      [bullet.id]: {
+        rating: 'down',
+        reasons: nextReasons,
+      },
+    }));
+
+    scheduleDownFeedbackEvent(bullet.id, bullet.type, nextReasons, 800);
+  };
 
   const scrollToStoryElement = (key: ElementKey) => {
     const target = storyRefs.current[key];
@@ -912,6 +1046,95 @@ export function ReviewScreen({
                         </p>
                       )}
                   </div>
+
+                  {/* Quick Accuracy Feedback */}
+                  {(() => {
+                    const feedback = bulletFeedback[bullet.id];
+                    const isUp = feedback?.rating === 'up';
+                    const isDown = feedback?.rating === 'down';
+                    const selectedReasons = feedback?.reasons ?? [];
+
+                    return (
+                      <div className="mt-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="mr-1 text-xs text-[#6B5560]">
+                            Accurate?
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Accurate"
+                            aria-pressed={isUp}
+                            onClick={() => handleBulletRating(bullet, 'up')}
+                            className={`inline-flex h-7 w-7 items-center justify-center rounded-[8px] transition-colors duration-150 cursor-pointer ${
+                              isUp
+                                ? 'bg-[#F5EDF1] text-[#5B2147]'
+                                : 'text-[#6B5560] hover:bg-[#FBF7F4] hover:text-[#2A1A24]'
+                            }`}
+                          >
+                            <ThumbsUp
+                              className="h-3.5 w-3.5"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Not accurate"
+                            aria-pressed={isDown}
+                            onClick={() => handleBulletRating(bullet, 'down')}
+                            className={`inline-flex h-7 w-7 items-center justify-center rounded-[8px] transition-colors duration-150 cursor-pointer ${
+                              isDown
+                                ? 'bg-[#F5EDF1] text-[#5B2147]'
+                                : 'text-[#6B5560] hover:bg-[#FBF7F4] hover:text-[#2A1A24]'
+                            }`}
+                          >
+                            <ThumbsDown
+                              className="h-3.5 w-3.5"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          </button>
+                          {feedback && (
+                            <span
+                              role="status"
+                              className="ml-1.5 text-xs text-[#6B5560]"
+                            >
+                              Thanks, noted.
+                            </span>
+                          )}
+                        </div>
+
+                        {isDown && (
+                          <div
+                            className="mt-2 flex flex-wrap items-center gap-1.5"
+                            role="group"
+                            aria-label="What was inaccurate about this bullet"
+                          >
+                            {BULLET_FEEDBACK_REASONS.map((reason) => {
+                              const selected = selectedReasons.includes(reason);
+                              return (
+                                <button
+                                  key={reason}
+                                  type="button"
+                                  aria-pressed={selected}
+                                  onClick={() =>
+                                    handleToggleFeedbackReason(bullet, reason)
+                                  }
+                                  className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+                                    selected
+                                      ? 'border-[#5B2147] bg-[#F5EDF1] text-[#5B2147]'
+                                      : 'border-[#D9CDD2] bg-white text-[#6B5560] hover:border-[#5B2147] hover:text-[#2A1A24]'
+                                  }`}
+                                >
+                                  {reason}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Suggestion Preview Requiring User Acceptance */}
                   {pendingSuggestion && (

@@ -119,6 +119,7 @@ export default async function handler(
     `Role at the time: ${(body.roleAtTime ?? '').slice(0, 100)}`,
     `Current story element: ${body.currentElementLabel} (previous status: ${body.previousStatus ?? 'missing'})`,
     `Follow-ups already asked for this element: ${followUpCount} of 2 maximum`,
+    `Constraint: Any follow-up must stay strictly on "${body.currentElementLabel}" — never ask about another element. If "${body.currentElementLabel}" is already clear or covered, set move_on to true and follow_up to null.`,
     `Question asked: ${body.questionAsked}`,
     `User's latest answer: ${body.userAnswer}`,
     body.combinedAnswer && body.combinedAnswer !== body.userAnswer
@@ -181,9 +182,26 @@ export default async function handler(
         ? parsed.follow_up.trim()
         : null;
 
-    // Enforce maximum 2 follow-ups per element
+    const reasonText =
+      typeof parsed.reason === 'string' ? parsed.reason.trim() : '';
+
+    // If the AI's reason says the answer is clear or covered (and does not flag a gap),
+    // force move_on to true and suppress any unnecessary follow-up.
+    const reasonIndicatesClearOrCovered =
+      reasonText.length > 0 &&
+      /\b(?:clear|clearly|covered|sufficient|sufficiently|complete|completed|well[- ]covered|enough detail)\b/i.test(
+        reasonText,
+      ) &&
+      !/\b(?:not clear|isn't clear|is not clear|unclear|not covered|isn't covered|is not covered|not fully|partially|incomplete|missing|lacks|lacking|needs more|still needs|too vague|vague|doesn't say|does not say|doesn't specify|does not specify|no specific|no metric|no number|without a number|could be more specific|would help to know)\b/i.test(
+        reasonText,
+      );
+
+    // Enforce maximum 2 follow-ups per element and move on if reason indicates clear/covered
     const reachedMaxFollowUps = followUpCount >= 2;
-    const moveOn = reachedMaxFollowUps ? true : parsed.move_on;
+    const moveOn =
+      reachedMaxFollowUps || reasonIndicatesClearOrCovered
+        ? true
+        : parsed.move_on;
     const followUp = moveOn ? null : rawFollowUp;
 
     const normalized: InterviewGeminiResponse = {
@@ -191,7 +209,7 @@ export default async function handler(
       detail_recovered: Boolean(parsed.detail_recovered),
       follow_up: followUp,
       move_on: moveOn || followUp === null,
-      reason: typeof parsed.reason === 'string' ? parsed.reason.trim() : '',
+      reason: reasonText,
     };
 
     res.status(200).json(normalized);

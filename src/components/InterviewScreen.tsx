@@ -105,16 +105,24 @@ export function InterviewScreen({
   const [focusedChip, setFocusedChip] = useState<ChipKey | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
   const [tourStep, setTourStep] = useState<TourStep>(1);
+  const [composerHeight, setComposerHeight] = useState(112);
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+  const [scrollRequestId, setScrollRequestId] = useState(0);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const messageListRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const questionTargetRef = useRef<HTMLDivElement | null>(null);
   const composerTargetRef = useRef<HTMLDivElement | null>(null);
   const desktopPanelTargetRef = useRef<HTMLElement | null>(null);
   const mobilePanelTargetRef = useRef<HTMLDivElement | null>(null);
   const tourAutoCheckedRef = useRef<boolean>(false);
-  const previousMessageCountRef = useRef<number>(project.messages.length);
   const isRestoringScrollRef = useRef<boolean>(false);
+  const composerHeightRef = useRef<number>(112);
+  const isNearBottomRef = useRef<boolean>(true);
+  const programmaticScrollUntilRef = useRef<number>(0);
+  const scrollRafRef = useRef<number | null>(null);
+  const lastListHeightRef = useRef<number>(0);
 
   const currentDef =
     ELEMENT_DEFINITIONS[project.currentElementIndex] ?? ELEMENT_DEFINITIONS[0];
@@ -139,12 +147,130 @@ export function InterviewScreen({
     return () => window.clearTimeout(timer);
   }, [isThinking]);
 
+  const NEAR_BOTTOM_PX = 120;
+
+  const getScrollBehavior = useCallback((): ScrollBehavior => {
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return 'instant' as ScrollBehavior;
+    }
+    return 'smooth';
+  }, []);
+
+  const getDistanceFromBottom = useCallback((): number => {
+    const sentinel = chatEndRef.current;
+    const viewportHeight =
+      typeof window !== 'undefined'
+        ? (window.visualViewport?.height ?? window.innerHeight)
+        : 0;
+    if (!sentinel) {
+      const doc = document.documentElement;
+      return Math.max(0, doc.scrollHeight - (window.scrollY + viewportHeight));
+    }
+    const composerRect = composerTargetRef.current?.getBoundingClientRect();
+    const composerTop =
+      composerRect && composerRect.height > 0
+        ? Math.min(composerRect.top, viewportHeight - composerRect.height - 16)
+        : viewportHeight - (composerHeightRef.current + 16);
+    const sentinelBottom = sentinel.getBoundingClientRect().bottom;
+    return sentinelBottom - (composerTop - 24);
+  }, []);
+
+  const updateNearBottomState = useCallback(() => {
+    if (isRestoringScrollRef.current) return;
+    const distance = getDistanceFromBottom();
+    const near = distance <= NEAR_BOTTOM_PX;
+
+    if (Date.now() < programmaticScrollUntilRef.current) {
+      if (near) {
+        programmaticScrollUntilRef.current = 0;
+        isNearBottomRef.current = true;
+        setShowJumpToLatest(false);
+      }
+      return;
+    }
+
+    isNearBottomRef.current = near;
+    setShowJumpToLatest(!near);
+  }, [getDistanceFromBottom]);
+
+  const scrollToEnd = useCallback(
+    (forcePin = false) => {
+      if (forcePin) {
+        isNearBottomRef.current = true;
+        setShowJumpToLatest(false);
+      }
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+      }
+      scrollRafRef.current = window.requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        const sentinel = chatEndRef.current;
+        if (!sentinel) return;
+        const behavior = getScrollBehavior();
+        if (behavior === 'smooth') {
+          programmaticScrollUntilRef.current = Date.now() + 750;
+        } else {
+          programmaticScrollUntilRef.current = 0;
+        }
+        sentinel.scrollIntoView({ behavior, block: 'end' });
+        if (behavior !== 'smooth') {
+          isNearBottomRef.current = true;
+          setShowJumpToLatest(false);
+        }
+      });
+    },
+    [getScrollBehavior],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+      }
+    };
+  }, []);
+
+  // Measure composer height dynamically (updates when textarea grows or "Marked as rough" appears)
+  useEffect(() => {
+    const el = composerTargetRef.current;
+    if (!el) return;
+
+    const updateHeight = () => {
+      const measured = Math.ceil(el.getBoundingClientRect().height);
+      if (measured > 0 && measured !== composerHeightRef.current) {
+        composerHeightRef.current = measured;
+        setComposerHeight(measured);
+      }
+    };
+
+    updateHeight();
+
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      updateHeight();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isCompletedAll, isCurrentRoughMarked]);
+
+  // Auto-grow textarea cleanly up to 160px so composer ResizeObserver tracks multi-line drafts
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const nextHeight = Math.min(el.scrollHeight, 160);
+    el.style.height = `${nextHeight}px`;
+  }, [draft]);
+
   // Restore saved scroll position on mount (after page refresh or returning to interview)
   useEffect(() => {
     const savedScrollY = loadProject().interviewScrollY;
     if (typeof savedScrollY !== 'number' || savedScrollY < 0) {
       if (project.messages.length > 1) {
-        chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        scrollToEnd(true);
       }
       return;
     }
@@ -162,6 +288,7 @@ export function InterviewScreen({
           behavior: 'instant' as ScrollBehavior,
         });
         isRestoringScrollRef.current = false;
+        updateNearBottomState();
       });
     });
 
@@ -170,9 +297,9 @@ export function InterviewScreen({
       window.cancelAnimationFrame(raf2);
       isRestoringScrollRef.current = false;
     };
-  }, []);
+  }, [scrollToEnd, updateNearBottomState]);
 
-  // Periodically auto-save scroll position (plus debounced scroll & unload flush)
+  // Track scroll position for persistence + near-bottom state + manual scroll-up detection
   useEffect(() => {
     let debounceTimer: number | null = null;
 
@@ -183,6 +310,7 @@ export function InterviewScreen({
 
     const handleScroll = () => {
       if (isRestoringScrollRef.current) return;
+      updateNearBottomState();
       if (debounceTimer !== null) {
         window.clearTimeout(debounceTimer);
       }
@@ -191,16 +319,40 @@ export function InterviewScreen({
       }, 200);
     };
 
+    // Cancel programmatic scroll grace window immediately if the user manually scrolls up
+    const handleUserScrollIntent = (e: Event) => {
+      if (e.type === 'wheel' && (e as WheelEvent).deltaY >= 0) return;
+      if (e.type === 'keydown') {
+        const key = (e as globalThis.KeyboardEvent).key;
+        if (key !== 'ArrowUp' && key !== 'PageUp' && key !== 'Home') return;
+      }
+      programmaticScrollUntilRef.current = 0;
+    };
+
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         saveCurrentScroll();
       }
     };
 
+    // Keep latest message visible on mobile when on-screen keyboard resizes visualViewport
+    const handleVisualViewportResize = () => {
+      if (isNearBottomRef.current) {
+        scrollToEnd(false);
+      } else {
+        updateNearBottomState();
+      }
+    };
+
     const intervalId = window.setInterval(saveCurrentScroll, 1000);
     window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('wheel', handleUserScrollIntent, { passive: true });
+    window.addEventListener('touchmove', handleUserScrollIntent, { passive: true });
+    window.addEventListener('keydown', handleUserScrollIntent);
     window.addEventListener('pagehide', saveCurrentScroll);
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', handleVisualViewportResize);
 
     return () => {
       window.clearInterval(intervalId);
@@ -208,18 +360,57 @@ export function InterviewScreen({
         window.clearTimeout(debounceTimer);
       }
       window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('wheel', handleUserScrollIntent);
+      window.removeEventListener('touchmove', handleUserScrollIntent);
+      window.removeEventListener('keydown', handleUserScrollIntent);
       window.removeEventListener('pagehide', saveCurrentScroll);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      vv?.removeEventListener('resize', handleVisualViewportResize);
     };
-  }, []);
+  }, [scrollToEnd, updateNearBottomState]);
 
-  // Scroll to bottom when new messages are appended or thinking bubble appears
+  // Scroll on send (runs after React renders appended message + thinking bubble)
   useEffect(() => {
-    if (project.messages.length > previousMessageCountRef.current || isThinking) {
-      chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    if (scrollRequestId === 0) return;
+    scrollToEnd(true);
+  }, [scrollRequestId, scrollToEnd]);
+
+  // Stay pinned while near the bottom whenever message list grows or changes size
+  useEffect(() => {
+    const listEl = messageListRef.current;
+    if (!listEl || typeof ResizeObserver === 'undefined') return;
+
+    lastListHeightRef.current = listEl.getBoundingClientRect().height;
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      const nextHeight = entry
+        ? Math.round(entry.contentRect.height)
+        : Math.round(listEl.getBoundingClientRect().height);
+      if (nextHeight === lastListHeightRef.current) return;
+      lastListHeightRef.current = nextHeight;
+
+      if (isRestoringScrollRef.current) return;
+      if (isNearBottomRef.current) {
+        scrollToEnd(false);
+      } else {
+        updateNearBottomState();
+      }
+    });
+
+    observer.observe(listEl);
+    return () => observer.disconnect();
+  }, [scrollToEnd, updateNearBottomState]);
+
+  // Also keep pinned on message/thinking/recovered updates when near the bottom
+  useEffect(() => {
+    if (isRestoringScrollRef.current) return;
+    if (isNearBottomRef.current) {
+      scrollToEnd(false);
+    } else {
+      updateNearBottomState();
     }
-    previousMessageCountRef.current = project.messages.length;
-  }, [project.messages.length, isThinking]);
+  }, [project.messages.length, isThinking, recoveredNotice, scrollToEnd, updateNearBottomState]);
 
   useEffect(() => {
     if (!recoveredNotice) return;
@@ -340,6 +531,9 @@ export function InterviewScreen({
     }));
 
     setMobilePanelOpen(false);
+    isNearBottomRef.current = true;
+    setShowJumpToLatest(false);
+    setScrollRequestId((n) => n + 1);
     window.setTimeout(() => inputRef.current?.focus(), 80);
   };
 
@@ -759,12 +953,15 @@ export function InterviewScreen({
       timestamp: Date.now(),
     };
 
+    isNearBottomRef.current = true;
+    setShowJumpToLatest(false);
     onUpdateProject((prev) => ({
       ...prev,
       messages: [...prev.messages, userMessage],
     }));
     setDraft('');
     setIsThinking(true);
+    setScrollRequestId((n) => n + 1);
 
     try {
       await requestGeminiInterview({
@@ -840,11 +1037,14 @@ export function InterviewScreen({
         kind: 'chip',
         timestamp: Date.now(),
       };
+      isNearBottomRef.current = true;
+      setShowJumpToLatest(false);
       onUpdateProject((prev) => ({
         ...prev,
         messages: [...prev.messages, chipMsg],
       }));
       setIsThinking(true);
+      setScrollRequestId((n) => n + 1);
 
       try {
         await requestGeminiInterview({
@@ -927,6 +1127,8 @@ export function InterviewScreen({
       });
     }
 
+    isNearBottomRef.current = true;
+    setShowJumpToLatest(false);
     onUpdateProject((prev) => ({
       ...prev,
       currentElementIndex: nextIndex,
@@ -941,6 +1143,7 @@ export function InterviewScreen({
       },
       messages: [...prev.messages, ...nextMessages],
     }));
+    setScrollRequestId((n) => n + 1);
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -1160,8 +1363,12 @@ export function InterviewScreen({
               </div>
             </div>
 
-            {/* Chat Transcript */}
-            <div className="flex-1 space-y-8 pb-10">
+            {/* Chat Transcript — bottom padding reserves composer height + 24px */}
+            <div
+              ref={messageListRef}
+              className="flex-1 space-y-8"
+              style={{ paddingBottom: `${composerHeight + 24}px` }}
+            >
               {project.messages.map((msg, idx) => {
                 const isLastMessage = idx === project.messages.length - 1;
                 const def = ELEMENT_MAP[msg.elementKey];
@@ -1332,73 +1539,93 @@ export function InterviewScreen({
                 </div>
               )}
 
-              <div ref={chatEndRef} />
+              <div
+                ref={chatEndRef}
+                aria-hidden="true"
+                className="!mt-0 h-px w-full"
+                style={{ scrollMarginBottom: `${composerHeight + 40}px` }}
+              />
             </div>
 
-            {/* Bottom Answer Composer — Soft Rounded Bar (textarea stays usable while AI thinks) */}
-            <div
-              ref={composerTargetRef}
-              className="sticky bottom-4 mt-auto rounded-[28px] border-[1.5px] border-[#9C8A93] bg-[#FBF8F3] px-4 py-2.5 shadow-[0_12px_32px_rgba(42,26,36,0.08)] transition-colors focus-within:border-[#5B2147]"
-            >
-              {!isCompletedAll ? (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!isThinking) {
-                      void submitAnswer(draft);
-                    }
-                  }}
-                  className="flex items-end gap-3"
-                >
-                  <div className="flex-1">
-                    <label htmlFor="interview-answer" className="sr-only">
-                      Your answer for {currentDef.label}
-                    </label>
-                    <textarea
-                      ref={inputRef}
-                      id="interview-answer"
-                      rows={2}
-                      value={draft}
-                      onChange={(e) => setDraft(e.target.value)}
-                      onKeyDown={handleKeyDown}
-                      placeholder={currentDef.placeholder}
-                      className="w-full resize-none border-0 bg-transparent px-2 py-2 text-[15px] leading-relaxed text-[#2A1A24] placeholder:text-[#7A6A72] placeholder:opacity-100 focus:outline-none focus-visible:outline-none"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={!draft.trim() || isThinking}
-                    aria-label="Send answer"
-                    className={`mb-1 inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-5 text-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 ${
-                      draft.trim() && !isThinking
-                        ? 'bg-[#5B2147] text-white hover:bg-[#4A1A3A] cursor-pointer'
-                        : 'bg-[#EFE6EA] text-[#7A6A72] cursor-not-allowed'
-                    }`}
-                  >
-                    <span>Send</span>
-                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </form>
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-3 px-2 py-2 text-xs text-[#6B5560]">
-                  <span>
-                    Select any question in Story strength to add more detail.
-                  </span>
+            {/* Sticky Bottom Area: optional floating "Jump to latest ↓" pill + Answer Composer */}
+            <div className="sticky bottom-4 z-10 mt-auto">
+              {showJumpToLatest && (
+                <div className="pointer-events-none absolute bottom-full left-0 right-0 mb-3 flex justify-center">
                   <button
                     type="button"
-                    onClick={() => handleJumpToElement(0)}
-                    className="font-medium text-[#5B2147] underline underline-offset-4 hover:text-[#4A1A3A] cursor-pointer"
+                    onClick={() => scrollToEnd(true)}
+                    className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-[#9C8A93] bg-[#FFFFFF] px-3.5 py-1.5 text-xs font-medium text-[#3D2C36] shadow-[0_6px_18px_rgba(42,26,36,0.12)] transition-colors duration-150 hover:border-[#5B2147] hover:bg-[#F4ECEF] focus-visible:outline-2 focus-visible:outline-[#5B2147] focus-visible:outline-offset-2 whitespace-nowrap cursor-pointer"
                   >
-                    Revisit from Goal
+                    Jump to latest ↓
                   </button>
                 </div>
               )}
 
-              {!isCompletedAll && isCurrentRoughMarked && (
-                <p className="px-2 pb-1 text-[11px] text-[#8A5A12]">
-                  Marked as rough — share your best guess in your own words.
-                </p>
-              )}
+              {/* Bottom Answer Composer — Soft Rounded Bar (textarea stays usable while AI thinks) */}
+              <div
+                ref={composerTargetRef}
+                className="rounded-[28px] border-[1.5px] border-[#9C8A93] bg-[#FBF8F3] px-4 py-2.5 shadow-[0_12px_32px_rgba(42,26,36,0.08)] transition-colors focus-within:border-[#5B2147]"
+              >
+                {!isCompletedAll ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!isThinking) {
+                        void submitAnswer(draft);
+                      }
+                    }}
+                    className="flex items-end gap-3"
+                  >
+                    <div className="flex-1">
+                      <label htmlFor="interview-answer" className="sr-only">
+                        Your answer for {currentDef.label}
+                      </label>
+                      <textarea
+                        ref={inputRef}
+                        id="interview-answer"
+                        rows={2}
+                        value={draft}
+                        onChange={(e) => setDraft(e.target.value)}
+                        onKeyDown={handleKeyDown}
+                        placeholder={currentDef.placeholder}
+                        className="max-h-40 w-full resize-none overflow-y-auto border-0 bg-transparent px-2 py-2 text-[15px] leading-relaxed text-[#2A1A24] placeholder:text-[#7A6A72] placeholder:opacity-100 focus:outline-none focus-visible:outline-none"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={!draft.trim() || isThinking}
+                      aria-label="Send answer"
+                      className={`mb-1 inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-5 text-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 ${
+                        draft.trim() && !isThinking
+                          ? 'bg-[#5B2147] text-white hover:bg-[#4A1A3A] cursor-pointer'
+                          : 'bg-[#EFE6EA] text-[#7A6A72] cursor-not-allowed'
+                      }`}
+                    >
+                      <span>Send</span>
+                      <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </form>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-2 py-2 text-xs text-[#6B5560]">
+                    <span>
+                      Select any question in Story strength to add more detail.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleJumpToElement(0)}
+                      className="font-medium text-[#5B2147] underline underline-offset-4 hover:text-[#4A1A3A] cursor-pointer"
+                    >
+                      Revisit from Goal
+                    </button>
+                  </div>
+                )}
+
+                {!isCompletedAll && isCurrentRoughMarked && (
+                  <p className="px-2 pb-1 text-[11px] text-[#8A5A12]">
+                    Marked as rough — share your best guess in your own words.
+                  </p>
+                )}
+              </div>
             </div>
           </section>
 

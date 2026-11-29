@@ -1,5 +1,5 @@
 import posthog from 'posthog-js';
-import { ElementKey, ElementStatus } from '../types/worklore';
+import { BulletType, ElementKey, ElementStatus } from '../types/worklore';
 
 let analyticsInitialized = false;
 let lastIdentifiedUserId: string | null = null;
@@ -50,6 +50,11 @@ export interface AnalyticsEventMap {
   };
   bullets_generated: undefined;
   bullet_edited: undefined;
+  bullet_feedback: {
+    bullet_type: BulletType;
+    rating: 'up' | 'down';
+    reasons: string[];
+  };
   bullets_copied: undefined;
   save_clicked: {
     signed_in: boolean;
