@@ -12,13 +12,21 @@ const STORY_STRENGTH_ROWS: { label: string; status: ElementStatus }[] = [
   { label: 'Result', status: 'rough' },
 ];
 
-export function HeroPreview() {
+interface HeroPreviewProps {
+  fillDesktopHeight?: boolean;
+}
+
+export function HeroPreview({ fillDesktopHeight = false }: HeroPreviewProps) {
   return (
     <div
       aria-label="Static preview of the Worklore interview screen for Loan application status tracker, showing an answer with Result recovered and a Story strength of 5 of 6."
-      className="pointer-events-none select-none w-full"
+      className={`pointer-events-none select-none w-full ${fillDesktopHeight ? 'lg:h-full' : ''}`}
     >
-      <BrowserWindow className="w-full" designWidth={760}>
+      <BrowserWindow
+        className="w-full"
+        designWidth={760}
+        fillDesktopHeight={fillDesktopHeight}
+      >
         {/* App Project Subheader — fixed 760px design layout */}
         <div className="flex h-[72px] items-center justify-between border-b border-[#EADFE3] px-6">
           <div className="min-w-0">
@@ -90,7 +98,7 @@ export function HeroPreview() {
           </div>
 
           {/* Right: Story Strength Panel — fixed width, zero wrapping */}
-          <div className="w-[272px] shrink-0 rounded-[14px] border border-[#EADFE3] bg-[#EFE6DA]/45 px-5 py-5">
+          <div className="w-[272px] shrink-0 rounded-[14px] border border-[#EADFE3] bg-[#FBF7F4] px-5 py-5">
             <div className="flex h-[28px] items-baseline justify-between gap-2 whitespace-nowrap">
               <span className="font-display text-base font-medium text-[#2A1A24] whitespace-nowrap">
                 Story strength
@@ -116,11 +124,6 @@ export function HeroPreview() {
                 </li>
               ))}
             </ul>
-
-            <p className="mt-3.5 border-t border-[#EADFE3] pt-3 text-xs text-[#6B5560] whitespace-nowrap">
-              <span className="font-medium text-[#2A1A24]">Missing:</span> What
-              you did
-            </p>
 
             <div className="mt-5 rounded-full bg-[#5B2147] px-4 py-2.5 text-center text-xs font-medium text-[#FBF7F4] whitespace-nowrap">
               I&apos;m done, show my bullets
