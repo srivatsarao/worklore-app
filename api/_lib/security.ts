@@ -11,7 +11,7 @@ export interface SecurityResponse {
   json: (payload: unknown) => void;
 }
 
-const ALLOWED_PROD_ORIGIN = 'https://worklore.vercel.app';
+const EXPLICIT_ALLOWED_ORIGIN = 'https://worklore.vercel.app';
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const RATE_LIMIT_MAX_REQUESTS = 150;
 export const MAX_BODY_BYTES = 20 * 1024;
@@ -40,17 +40,54 @@ function getHeader(
   return undefined;
 }
 
-function isAllowedOriginHeader(value: string | undefined, isDev: boolean): boolean {
+function getRequestHostHeader(
+  headers: Record<string, string | string[] | undefined> | undefined,
+): string | undefined {
+  const forwardedHost = getHeader(headers, 'x-forwarded-host');
+  if (forwardedHost) {
+    const first = forwardedHost.split(',')[0]?.trim();
+    if (first) return first;
+  }
+  const host = getHeader(headers, 'host')?.trim();
+  return host || undefined;
+}
+
+function parseHostnameFromHostHeader(hostHeader: string | undefined): string | null {
+  if (!hostHeader) return null;
+  const trimmed = hostHeader.trim();
+  if (!trimmed || /[\s/@\\]/.test(trimmed)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(`https://${trimmed}`);
+    return parsed.hostname.toLowerCase() || null;
+  } catch {
+    return null;
+  }
+}
+
+function isAllowedOriginHeader(
+  value: string | undefined,
+  requestHostname: string | null,
+  isDev: boolean,
+): boolean {
   if (!value) return false;
   try {
-    const parsed = new URL(value);
-    if (parsed.origin === ALLOWED_PROD_ORIGIN) {
+    const parsed = new URL(value.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return false;
+    }
+    if (parsed.origin === EXPLICIT_ALLOWED_ORIGIN) {
       return true;
     }
+    const originHostname = parsed.hostname.toLowerCase();
     if (
       isDev &&
-      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+      (originHostname === 'localhost' || originHostname === '127.0.0.1')
     ) {
+      return true;
+    }
+    if (requestHostname && originHostname === requestHostname) {
       return true;
     }
     return false;
@@ -108,14 +145,28 @@ export function enforceApiSecurity(
   }
 
   const isDev = process.env.NODE_ENV === 'development';
-  const origin = getHeader(req.headers, 'origin');
-  const referer = getHeader(req.headers, 'referer');
+  const origin = getHeader(req.headers, 'origin')?.trim();
+  const referer = getHeader(req.headers, 'referer')?.trim();
+  const sourceHeader = origin || referer;
+  const rawRequestHost = getRequestHostHeader(req.headers);
+  const requestHostname = parseHostnameFromHostHeader(rawRequestHost);
 
-  const originAllowed = origin
-    ? isAllowedOriginHeader(origin, isDev)
-    : isAllowedOriginHeader(referer, isDev);
+  const originAllowed = isAllowedOriginHeader(
+    sourceHeader,
+    requestHostname,
+    isDev,
+  );
 
   if (!originAllowed) {
+    const safeOrigin = (sourceHeader ?? '(missing)')
+      .replace(/[\r\n]+/g, ' ')
+      .slice(0, 200);
+    const safeHost = (rawRequestHost ?? '(missing)')
+      .replace(/[\r\n]+/g, ' ')
+      .slice(0, 200);
+    console.warn(
+      `[api/security] Blocked 403 origin=${safeOrigin} host=${safeHost}`,
+    );
     res.status(403).json({ error: 'Forbidden' });
     return false;
   }

@@ -7,6 +7,9 @@ import {
 } from '../lib/analytics';
 import {
   ENABLE_GOOGLE_SIGNIN,
+  GENERIC_AUTH_ERROR,
+  getFriendlySignInError,
+  isAlreadyRegisteredError,
   isSupabaseConfigured,
   supabase,
 } from '../lib/supabase';
@@ -31,6 +34,7 @@ export function AuthModal({
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [accountExistsError, setAccountExistsError] = useState(false);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
   if (!open) return null;
@@ -44,6 +48,7 @@ export function AuthModal({
     }
 
     setError(null);
+    setAccountExistsError(false);
     setInfoMessage(null);
     setLoading(true);
 
@@ -58,14 +63,12 @@ export function AuthModal({
       });
       if (oauthError) {
         consumePendingOAuthSignIn();
-        setError(oauthError.message);
+        setError(GENERIC_AUTH_ERROR);
         setLoading(false);
       }
-    } catch (err) {
+    } catch {
       consumePendingOAuthSignIn();
-      setError(
-        err instanceof Error ? err.message : 'Could not start Google sign-in.',
-      );
+      setError(GENERIC_AUTH_ERROR);
       setLoading(false);
     }
   };
@@ -91,6 +94,7 @@ export function AuthModal({
     }
 
     setError(null);
+    setAccountExistsError(false);
     setInfoMessage(null);
     setLoading(true);
 
@@ -101,7 +105,7 @@ export function AuthModal({
           password,
         });
         if (signInError) {
-          setError(signInError.message);
+          setError(getFriendlySignInError(signInError));
           setLoading(false);
           return;
         }
@@ -116,14 +120,24 @@ export function AuthModal({
           },
         });
         if (signUpError) {
-          setError(signUpError.message);
+          if (isAlreadyRegisteredError(signUpError)) {
+            setAccountExistsError(true);
+          } else {
+            setError(GENERIC_AUTH_ERROR);
+          }
           setLoading(false);
           return;
         }
-        const isNewUser =
+        const alreadyExists =
           Boolean(data.user) &&
-          (!data.user?.identities || data.user.identities.length > 0);
-        if (isNewUser) {
+          Array.isArray(data.user?.identities) &&
+          data.user.identities.length === 0;
+        if (alreadyExists) {
+          setAccountExistsError(true);
+          setLoading(false);
+          return;
+        }
+        if (data.user) {
           trackEvent('signup_completed', { method: 'email' });
         }
         if (data.session) {
@@ -136,10 +150,8 @@ export function AuthModal({
           );
         }
       }
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Something went wrong signing in.',
-      );
+    } catch {
+      setError(GENERIC_AUTH_ERROR);
       setLoading(false);
     }
   };
@@ -254,6 +266,24 @@ export function AuthModal({
             />
           </div>
 
+          {accountExistsError && (
+            <p role="alert" className="text-xs font-medium text-[#B91C1C]">
+              You already have an account.{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('signin');
+                  setAccountExistsError(false);
+                  setError(null);
+                  setInfoMessage(null);
+                }}
+                className="font-medium text-[#5B2147] underline underline-offset-4 hover:text-[#4A1A3A] cursor-pointer"
+              >
+                Sign in instead.
+              </button>
+            </p>
+          )}
+
           {error && (
             <p role="alert" className="text-xs font-medium text-[#B91C1C]">
               {error}
@@ -287,6 +317,7 @@ export function AuthModal({
                 type="button"
                 onClick={() => {
                   setMode('signup');
+                  setAccountExistsError(false);
                   setError(null);
                   setInfoMessage(null);
                 }}
@@ -302,6 +333,7 @@ export function AuthModal({
                 type="button"
                 onClick={() => {
                   setMode('signin');
+                  setAccountExistsError(false);
                   setError(null);
                   setInfoMessage(null);
                 }}
