@@ -48,6 +48,7 @@ import {
   extractLeadingVerb,
   extractVerbsFromAnswers,
   getCombinedElementAnswer,
+  getDisplayedElementAnswer,
   getPreferredResultAnswer,
   makeId,
   mergeElementAnswers,
@@ -129,6 +130,8 @@ export function ReviewScreen({
   const [isGeneratingBullets, setIsGeneratingBullets] = useState(
     shouldAutoGenerateOnOpen,
   );
+  const [isGeneratingSlow, setIsGeneratingSlow] = useState(false);
+  const [generationFailed, setGenerationFailed] = useState(false);
   const [rewriteLoadingId, setRewriteLoadingId] = useState<string | null>(null);
   const [rewriteNotices, setRewriteNotices] = useState<Record<string, string>>(
     {},
@@ -149,6 +152,8 @@ export function ReviewScreen({
   const editingBulletStartRef = useRef<string>('');
   const generationInFlightRef = useRef(false);
   const hasAutoTriggeredRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const retryTimerRef = useRef<number | null>(null);
   const feedbackTimersRef = useRef<Record<string, number>>({});
   const pendingFeedbackPayloadRef = useRef<
     Record<
@@ -239,9 +244,28 @@ export function ReviewScreen({
     return { mask, maskedPayloadAnswers, statuses };
   }, [project.elements, project.hiddenNames]);
 
+  const classifyFallbackReason = (
+    err: unknown,
+    aborted: boolean,
+  ): 'timeout' | 'rate_limit' | 'error' => {
+    if (
+      aborted ||
+      (err instanceof DOMException && err.name === 'AbortError') ||
+      (err instanceof Error && err.message === 'HTTP 504')
+    ) {
+      return 'timeout';
+    }
+    if (err instanceof Error && err.message === 'HTTP 429') {
+      return 'rate_limit';
+    }
+    return 'error';
+  };
+
   const generateBulletsFromAnswers = useCallback(async () => {
     if (generationInFlightRef.current) return;
     generationInFlightRef.current = true;
+    setGenerationFailed(false);
+    setIsGeneratingSlow(false);
     setIsGeneratingBullets(true);
 
     const { mask, maskedPayloadAnswers, statuses } =
@@ -253,131 +277,164 @@ export function ReviewScreen({
       [project.projectTitle, project.roleAtTime, ...hiddenNameLabels],
     );
 
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 12000);
+    const requestBody = JSON.stringify({
+      projectTitle: mask(project.projectTitle).slice(0, 300),
+      roleAtTime: mask(project.roleAtTime).slice(0, 300),
+      hiddenNameLabels,
+      answers: maskedPayloadAnswers,
+      statuses,
+    });
+
+    let lastReason: 'timeout' | 'rate_limit' | 'error' = 'error';
+    let generatedBullets: ResumeBullet[] | null = null;
 
     try {
-      const response = await fetch('/api/generate-bullets', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          projectTitle: mask(project.projectTitle).slice(0, 300),
-          roleAtTime: mask(project.roleAtTime).slice(0, 300),
-          hiddenNameLabels,
-          answers: maskedPayloadAnswers,
-          statuses,
-        }),
-      });
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (!isMountedRef.current) return;
 
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 30000);
+
+        try {
+          const response = await fetch('/api/generate-bullets', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: requestBody,
+          });
+
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+
+          const data = (await response.json()) as {
+            bullets?: GeneratedBulletPayload[];
+          };
+
+          if (!Array.isArray(data.bullets) || data.bullets.length === 0) {
+            throw new Error('Malformed bullets payload');
+          }
+
+          if (!isMountedRef.current) return;
+
+          generatedBullets = BULLET_ORDER.map((type, idx) => {
+            const aiItem =
+              data.bullets?.find((b) => b && b.type === type) ??
+              data.bullets?.[idx];
+            const rawOriginal =
+              aiItem && typeof aiItem.text === 'string'
+                ? aiItem.text.trim()
+                : '';
+            const hadEstimateTag = /\(estimate\)\s*$/i.test(rawOriginal);
+            const rawText = rawOriginal
+              .replace(/\s*\(estimate\)\s*$/i, '')
+              .trim();
+
+            const check = validateAiBullet(
+              rawText,
+              validationCorpus,
+              project.hiddenNames,
+            );
+
+            if (!check.valid) {
+              return buildFallbackBulletForType(
+                type,
+                project.elements,
+                project.hiddenNames,
+              );
+            }
+
+            const primaryMissing =
+              (type === 'result' &&
+                statuses.what_you_did === 'missing' &&
+                statuses.result === 'missing') ||
+              (type === 'decision' && statuses.decisions === 'missing') ||
+              (type === 'ownership' && statuses.role === 'missing');
+
+            if (!rawText && !primaryMissing) {
+              return buildFallbackBulletForType(
+                type,
+                project.elements,
+                project.hiddenNames,
+              );
+            }
+
+            const maskedText = mask(rawText);
+            const leadingVerb = extractLeadingVerb(maskedText);
+            const hasEst = bulletHasApproximateNumber(
+              maskedText,
+              Boolean(aiItem?.has_estimate) ||
+                hadEstimateTag ||
+                bulletUsesNumberFromApproximateAnswer(
+                  maskedText,
+                  project.elements,
+                  project.hiddenNames,
+                ),
+            );
+
+            return {
+              id: makeId('bullet'),
+              type,
+              verb: leadingVerb,
+              text: maskedText,
+              what: '',
+              how: '',
+              result: '',
+              isActive: true,
+              source: rawText ? 'ai' : 'fallback',
+              userEdited: false,
+              hasEstimate: hasEst,
+              acceptedBullet: null,
+              acceptedSources: Array.isArray(aiItem?.sources)
+                ? aiItem.sources
+                : BULLET_META[type].sourceKeys,
+            };
+          });
+          break;
+        } catch (err) {
+          lastReason = classifyFallbackReason(err, controller.signal.aborted);
+        } finally {
+          window.clearTimeout(timeoutId);
+        }
+
+        if (!generatedBullets && attempt === 0) {
+          await new Promise<void>((resolve) => {
+            retryTimerRef.current = window.setTimeout(() => {
+              retryTimerRef.current = null;
+              resolve();
+            }, 2000);
+          });
+        }
       }
 
-      const data = (await response.json()) as {
-        bullets?: GeneratedBulletPayload[];
-      };
-
-      if (!Array.isArray(data.bullets) || data.bullets.length === 0) {
-        throw new Error('Malformed bullets payload');
-      }
-
-      const nextBullets: ResumeBullet[] = BULLET_ORDER.map((type, idx) => {
-        const aiItem =
-          data.bullets?.find((b) => b && b.type === type) ?? data.bullets?.[idx];
-        const rawOriginal =
-          aiItem && typeof aiItem.text === 'string' ? aiItem.text.trim() : '';
-        const hadEstimateTag = /\(estimate\)\s*$/i.test(rawOriginal);
-        const rawText = rawOriginal.replace(/\s*\(estimate\)\s*$/i, '').trim();
-
-        const check = validateAiBullet(
-          rawText,
-          validationCorpus,
+      if (generatedBullets && isMountedRef.current) {
+        const finalBullets = generatedBullets;
+        setGenerationFailed(false);
+        onUpdateProject((prev) => ({
+          ...prev,
+          bullets: finalBullets,
+          bulletsSeeded: true,
+        }));
+        trackEvent('bullets_generated');
+      } else if (!generatedBullets && isMountedRef.current) {
+        setGenerationFailed(true);
+        const fallback = buildFallbackBullets(
+          project.elements,
           project.hiddenNames,
         );
-
-        if (!check.valid) {
-          return buildFallbackBulletForType(
-            type,
-            project.elements,
-            project.hiddenNames,
-          );
-        }
-
-        const primaryMissing =
-          (type === 'result' &&
-            statuses.what_you_did === 'missing' &&
-            statuses.result === 'missing') ||
-          (type === 'decision' && statuses.decisions === 'missing') ||
-          (type === 'ownership' && statuses.role === 'missing');
-
-        if (!rawText && !primaryMissing) {
-          return buildFallbackBulletForType(
-            type,
-            project.elements,
-            project.hiddenNames,
-          );
-        }
-
-        const maskedText = mask(rawText);
-        const leadingVerb = extractLeadingVerb(maskedText);
-        const hasEst = bulletHasApproximateNumber(
-          maskedText,
-          Boolean(aiItem?.has_estimate) ||
-            hadEstimateTag ||
-            bulletUsesNumberFromApproximateAnswer(
-              maskedText,
-              project.elements,
-              project.hiddenNames,
-            ),
-        );
-
-        return {
-          id: makeId('bullet'),
-          type,
-          verb: leadingVerb,
-          text: maskedText,
-          what: '',
-          how: '',
-          result: '',
-          isActive: true,
-          source: rawText ? 'ai' : 'fallback',
-          userEdited: false,
-          hasEstimate: hasEst,
-          acceptedBullet: null,
-          acceptedSources: Array.isArray(aiItem?.sources)
-            ? aiItem.sources
-            : BULLET_META[type].sourceKeys,
-        };
-      });
-
-      trackEvent('bullets_generated');
-      onUpdateProject((prev) => ({
-        ...prev,
-        bullets: nextBullets,
-        bulletsSeeded: true,
-      }));
-    } catch (err) {
-      const reason =
-        controller.signal.aborted ||
-        (err instanceof DOMException && err.name === 'AbortError')
-          ? 'timeout'
-          : 'error';
-      trackEvent('ai_fallback_used', { reason });
-      trackEvent('bullets_generated');
-      const fallback = buildFallbackBullets(
-        project.elements,
-        project.hiddenNames,
-      );
-      onUpdateProject((prev) => ({
-        ...prev,
-        bullets: fallback,
-        bulletsSeeded: true,
-      }));
+        onUpdateProject((prev) => ({
+          ...prev,
+          bullets: fallback,
+          bulletsSeeded: true,
+        }));
+        trackEvent('ai_fallback_used', { reason: lastReason });
+        trackEvent('bullets_generated');
+      }
     } finally {
-      window.clearTimeout(timeoutId);
       generationInFlightRef.current = false;
-      setIsGeneratingBullets(false);
+      if (isMountedRef.current) {
+        setIsGeneratingBullets(false);
+      }
     }
   }, [
     buildMaskedAnswersPayload,
@@ -388,6 +445,28 @@ export function ReviewScreen({
     project.projectTitle,
     project.roleAtTime,
   ]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (retryTimerRef.current !== null) {
+        window.clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isGeneratingBullets) {
+      setIsGeneratingSlow(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setIsGeneratingSlow(true);
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [isGeneratingBullets]);
 
   useEffect(() => {
     if (shouldAutoGenerateOnOpen && !hasAutoTriggeredRef.current) {
@@ -531,7 +610,7 @@ export function ReviewScreen({
 
   const handleStartEditElement = (key: ElementKey) => {
     setEditingKey(key);
-    setEditDraft(getCombinedElementAnswer(project.elements[key]));
+    setEditDraft(getDisplayedElementAnswer(project.elements[key]));
   };
 
   const handleSaveElement = (key: ElementKey) => {
@@ -772,11 +851,7 @@ export function ReviewScreen({
         return next;
       });
     } catch (err) {
-      const reason =
-        controller.signal.aborted ||
-        (err instanceof DOMException && err.name === 'AbortError')
-          ? 'timeout'
-          : 'error';
+      const reason = classifyFallbackReason(err, controller.signal.aborted);
       trackEvent('ai_fallback_used', { reason });
       setRewriteNotices((prev) => ({
         ...prev,
@@ -1028,7 +1103,11 @@ export function ReviewScreen({
 
           {isGeneratingBullets && (
             <div role="status" aria-live="polite" className="space-y-4">
-              <span className="sr-only">Writing your bullets</span>
+              <span className="sr-only">
+                {isGeneratingSlow
+                  ? 'Still writing, nearly there'
+                  : 'Writing your bullets'}
+              </span>
               {BULLET_ORDER.map((type, index) => {
                 const meta = BULLET_META[type];
                 return (
@@ -1045,7 +1124,11 @@ export function ReviewScreen({
                       aria-hidden="true"
                       className="mt-3 min-h-[1.55em] font-display text-[18px] leading-[1.55] text-[#8A7480]"
                     >
-                      <span>Writing your bullets</span>
+                      <span>
+                        {isGeneratingSlow
+                          ? 'Still writing, nearly there'
+                          : 'Writing your bullets'}
+                      </span>
                       <span className="motion-reduce:hidden">
                         <span className="animate-thinking-dot-1">.</span>
                         <span className="animate-thinking-dot-2">.</span>
@@ -1057,6 +1140,25 @@ export function ReviewScreen({
                   </article>
                 );
               })}
+            </div>
+          )}
+
+          {!isGeneratingBullets && generationFailed && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#EADFE3] bg-[#FBF7F4] px-4 py-3.5"
+            >
+              <p className="text-sm text-[#2A1A24]">
+                We couldn&apos;t write your bullets just now.
+              </p>
+              <button
+                type="button"
+                onClick={() => void generateBulletsFromAnswers()}
+                className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#5B2147] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#4A1A3A] whitespace-nowrap cursor-pointer"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Try again</span>
+              </button>
             </div>
           )}
 
@@ -1083,7 +1185,7 @@ export function ReviewScreen({
                 const text =
                   key === 'result'
                     ? getPreferredResultAnswer(el)
-                    : getCombinedElementAnswer(el);
+                    : getDisplayedElementAnswer(el);
                 const status = normalizeStatus(el.status);
                 const defIndex = ELEMENT_DEFINITIONS.findIndex(
                   (d) => d.key === key,
@@ -1582,10 +1684,10 @@ export function ReviewScreen({
             <div className="mt-5 divide-y divide-[#EADFE3]">
               {ELEMENT_DEFINITIONS.map((def, idx) => {
                 const el = project.elements[def.key];
-                const combinedAnswer = getCombinedElementAnswer(el);
+                const displayedAnswer = getDisplayedElementAnswer(el);
                 const isEditing = editingKey === def.key;
                 const isHighlighted = highlightedKey === def.key;
-                const hasAnswer = combinedAnswer.length > 0;
+                const hasAnswer = displayedAnswer.length > 0;
 
                 return (
                   <div
@@ -1652,7 +1754,7 @@ export function ReviewScreen({
                     ) : hasAnswer ? (
                       <p className="mt-2 text-sm leading-relaxed text-[#2A1A24]">
                         <MaskedText
-                          text={combinedAnswer}
+                          text={displayedAnswer}
                           hiddenNames={project.hiddenNames}
                         />
                       </p>

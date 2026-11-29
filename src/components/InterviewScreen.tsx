@@ -940,10 +940,11 @@ export function InterviewScreen({
     const nextAnswers = dedupeElementAnswers([...existingAnswers, maskedAnswer]);
     const combinedText = mergeElementAnswers(nextAnswers);
 
+    const tappedRoughChip = pendingRoughElement === def.key;
     const isEstimateFlagged =
       prevEl.isEstimateFlagged ||
-      pendingRoughElement === def.key ||
-      hasEstimateWording(maskedAnswer);
+      tappedRoughChip ||
+      (def.key === 'result' && hasEstimateWording(maskedAnswer));
 
     setPendingRoughElement(null);
 

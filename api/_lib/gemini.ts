@@ -52,7 +52,7 @@ Ask at most one follow-up at a time, and no more than 2 per element. Pick the si
 Stay strictly on the current story element. A follow-up must only ask about the current element — never ask about a different story element (for example, when on Goal, ask only about the goal, never about the problem, role, decisions, actions or result).
 If the user's answer is already clear or covers the current element, set "move_on" to true and "follow_up" to null. Never ask another follow-up when your reason says the answer is clear or covered.
 If they don't know, accept it kindly and mark the element missing or rough.
-Treat approximate, uncertain, or rough answers as status "rough".
+Only mark the Result element as status "rough" because of approximate numbers ("about", "around", "roughly", "approximately", "~"). For all other elements (Goal, Problem, Your role, Decisions and why, What you did), a complete answer is status "covered" even if it contains approximate numbers; mark those elements "rough" ONLY when the user marked it as a rough idea or the answer is genuinely partial or uncertain.
 Keep questions under 35 words.
 
 Reply only in this JSON format: { "status": "covered" | "rough" | "missing", "detail_recovered": true | false, "follow_up": "question text or null", "move_on": true | false, "reason": "one short sentence on why" }`;
@@ -65,6 +65,7 @@ const SHARED_BULLET_STYLE_RULES = `Style and structure rules for every bullet:
 - Start with a past-tense action verb, no "I", no first person. Prefer verbs the user used (e.g. built, owned, chose, mapped, shipped).
 - Use ONLY facts, numbers, tools, and claims that appear in the user's answers. Never invent, add, or round a number.
 - Never upgrade the user's role: do NOT use "led", "managed", "headed", "directed", "spearheaded", or "oversaw" unless that word or a clear equivalent appears in the user's answers.
+- For any "decision" bullet: MUST include the specific evidence or reason the user gave for the choice (e.g. data reviewed, who they consulted, what it showed, or the constraint they cited). Never replace a stated reason with a generic benefit.
 - If the result is missing, end the bullet cleanly after what was done (never invent an outcome).
 - Always set has_estimate to true when ANY number in the bullet comes from an answer containing "about", "around", "roughly", "approximately", or "~". Do not append literal "(estimate)" to the bullet text itself — the app renders the "(estimate)" tag from has_estimate.
 - Target style example (STYLE ONLY — never copy this example's facts, numbers, or domain into other projects): "Built a self-serve loan application status page and SMS updates for a retail bank, reducing status tickets from about 150 to about 40 a week within 2 months." (with has_estimate: true).`;
@@ -79,7 +80,7 @@ export const GENERATE_BULLETS_SYSTEM_INSTRUCTION = `Write three resume bullets f
 
 ${SHARED_BULLET_STYLE_RULES}
 
-For the "result" bullet, use the most specific result detail (numbers or before-and-after), never an earlier vague answer. If a bullet's primary element is missing (e.g. decisions is missing for "decision", or role is missing for "ownership"), return an empty string "" for that bullet's text.`;
+For the "result" bullet, use the most specific result detail (numbers or before-and-after), never an earlier vague answer. For the "decision" bullet, preserve the exact evidence or reason the user gave for the choice (data reviewed, who they consulted, what it showed) rather than substituting a generic benefit. If a bullet's primary element is missing (e.g. decisions is missing for "decision", or role is missing for "ownership"), return an empty string "" for that bullet's text.`;
 
 export function bulletUsesApproximateAnswerNumber(
   bulletText: string,

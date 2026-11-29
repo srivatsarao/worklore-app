@@ -114,12 +114,18 @@ export default async function handler(
         .join('\n')
     : '';
 
+  const isResultElement = body.currentElementKey === 'result';
+  const statusRuleLine = isResultElement
+    ? 'Status rule: For Result, mark status "rough" if the outcome relies on approximate numbers ("about", "around", "roughly", "approximately", "~") or is a rough estimate.'
+    : 'Status rule: This is NOT the Result element. A complete answer is status "covered" even if it contains approximate numbers ("about", "around", "roughly", "~"). Mark "rough" ONLY if the user explicitly marked it as a rough idea or the answer is genuinely partial or uncertain.';
+
   const prompt = [
     `Project: ${(body.projectTitle ?? '').slice(0, 120)}`,
     `Role at the time: ${(body.roleAtTime ?? '').slice(0, 100)}`,
     `Current story element: ${body.currentElementLabel} (previous status: ${body.previousStatus ?? 'missing'})`,
     `Follow-ups already asked for this element: ${followUpCount} of 2 maximum`,
     `Constraint: Any follow-up must stay strictly on "${body.currentElementLabel}" — never ask about another element. If "${body.currentElementLabel}" is already clear or covered, set move_on to true and follow_up to null.`,
+    statusRuleLine,
     `Question asked: ${body.questionAsked}`,
     `User's latest answer: ${body.userAnswer}`,
     body.combinedAnswer && body.combinedAnswer !== body.userAnswer

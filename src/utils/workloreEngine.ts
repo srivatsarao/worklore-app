@@ -303,6 +303,34 @@ export function getCombinedElementAnswer(element: StoryElementState): string {
   return raw ? mergeElementAnswers([raw]) : '';
 }
 
+/**
+ * Display helper for Project story: keeps all answers stored on the element,
+ * but when an element has a detailed follow-up answer (>= 6 words), drops
+ * earlier short answers (< 6 words, e.g. "To help customers.", "Built it.")
+ * from the displayed story text.
+ */
+export function getDisplayedElementAnswer(element: StoryElementState): string {
+  const chunks =
+    Array.isArray(element.answers) && element.answers.length > 0
+      ? dedupeElementAnswers(element.answers)
+      : element.answerText.trim()
+        ? dedupeElementAnswers([element.answerText.trim()])
+        : [];
+
+  if (chunks.length === 0) return '';
+  if (chunks.length === 1) return chunks[0];
+
+  const filtered = chunks.filter((chunk, idx) => {
+    if (countWords(chunk) >= 6) return true;
+    const hasLaterDetailedFollowUp = chunks
+      .slice(idx + 1)
+      .some((later) => countWords(later) >= 6);
+    return !hasLaterDetailedFollowUp;
+  });
+
+  return (filtered.length > 0 ? filtered : chunks).join(' ');
+}
+
 export function getPreferredResultAnswer(element: StoryElementState): string {
   const rawList =
     Array.isArray(element.answers) && element.answers.length > 0
@@ -354,21 +382,27 @@ export function evaluateElementStatus(
     return 'missing';
   }
 
-  const estimatePhrase = hasEstimateWording(answerText);
-  if (isEstimateFlagged || estimatePhrase) {
-    if (key === 'result') {
+  if (key === 'result') {
+    const estimatePhrase = hasEstimateWording(answerText);
+    if (isEstimateFlagged || estimatePhrase) {
       if (hasResultMetricOrBeforeAfter(answerText) || isEstimateFlagged) {
         return 'rough';
       }
       return 'missing';
     }
+    if (words >= 10) {
+      return hasResultMetricOrBeforeAfter(answerText) ? 'covered' : 'missing';
+    }
+    return 'missing';
+  }
+
+  // Non-Result elements: approximate numbers alone do NOT mark as Rough;
+  // only an explicit "Rough idea" flag makes the status Rough here.
+  if (isEstimateFlagged) {
     return 'rough';
   }
 
   if (words >= 10) {
-    if (key === 'result') {
-      return hasResultMetricOrBeforeAfter(answerText) ? 'covered' : 'missing';
-    }
     return 'covered';
   }
 

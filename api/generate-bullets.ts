@@ -118,7 +118,7 @@ export default async function handler(
     '',
     'Write exactly 3 bullets in this exact order (each ONE sentence, no semicolons, under 30 words):',
     '1. type "result": from what_you_did + result (past-tense action verb + outcome-level deliverable described by its purpose for users + hidden-name label for whom if present + specific result linked with a cause word like "reducing", "cutting", "increasing", or "so that"; if result is missing, end after what was delivered).',
-    '2. type "decision": from decisions (past-tense action verb + the choice made + why it mattered for users or delivery; if decisions is missing, return empty text "").',
+    '2. type "decision": from decisions (past-tense action verb + the choice made + the specific evidence or reason the user gave for the choice, such as data reviewed, who they consulted, or what it showed — never replace a stated reason with a generic benefit; if decisions is missing, return empty text "").',
     '3. type "ownership": from role + what_you_did (past-tense action verb + what they owned in outcome-level terms + scope or collaborators; if role is missing, return empty text "").',
     'Never fill a missing gap. Prefer specific numbers or before-and-after wording from result. Set has_estimate true whenever any number in the bullet comes from an answer containing "about", "around", "roughly", "approximately", or "~".',
   ]
@@ -137,7 +137,7 @@ export default async function handler(
           thinkingConfig: BULLET_THINKING_CONFIG,
         },
       }),
-      11500,
+      25000,
     );
 
     const rawText = (response.text ?? '').trim();
@@ -187,6 +187,17 @@ export default async function handler(
     res.status(200).json({ bullets: normalized });
   } catch (err) {
     console.error('[api/generate-bullets] Gemini error:', err);
-    res.status(504).json({ error: 'AI unavailable' });
+    const status =
+      typeof (err as { status?: unknown })?.status === 'number'
+        ? (err as { status: number }).status
+        : undefined;
+    const isTimeout = err instanceof Error && /timed out/i.test(err.message);
+    if (status === 429) {
+      res.status(429).json({ error: 'AI rate limited' });
+    } else if (isTimeout) {
+      res.status(504).json({ error: 'AI timed out' });
+    } else {
+      res.status(502).json({ error: 'AI unavailable' });
+    }
   }
 }

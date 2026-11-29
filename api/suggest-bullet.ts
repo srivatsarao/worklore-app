@@ -101,7 +101,7 @@ export default async function handler(
 
   const bulletFocusInstruction =
     body.bulletType === 'decision'
-      ? 'Focus: "decision" bullet from decisions (past-tense action verb + the choice made + why it mattered for users or delivery).'
+      ? 'Focus: "decision" bullet from decisions (past-tense action verb + the choice made + the specific evidence or reason the user gave for the choice, such as data reviewed, who they consulted, or what it showed — never replace a stated reason with a generic benefit).'
       : body.bulletType === 'ownership'
         ? 'Focus: "ownership" bullet from role + what_you_did (past-tense action verb + what they owned in outcome-level terms + scope or collaborators).'
         : 'Focus: "result" bullet from what_you_did + result (past-tense action verb + outcome-level deliverable described by its purpose for users + hidden-name label for whom if present + specific result linked with a cause word like "reducing", "cutting", "increasing", or "so that"; if result is missing, end after what was delivered).';

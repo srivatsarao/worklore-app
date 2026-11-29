@@ -13,7 +13,7 @@ export interface SecurityResponse {
 
 const ALLOWED_PROD_ORIGIN = 'https://worklore.vercel.app';
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
-const RATE_LIMIT_MAX_REQUESTS = 30;
+const RATE_LIMIT_MAX_REQUESTS = 150;
 export const MAX_BODY_BYTES = 20 * 1024;
 export const MAX_LABEL_CHARS = 300;
 export const MAX_EARLIER_ANSWER_CHARS = 1000;

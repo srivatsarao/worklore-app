@@ -65,7 +65,7 @@ export interface AnalyticsEventMap {
   project_saved: undefined;
   waitlist_joined: undefined;
   ai_fallback_used: {
-    reason: 'timeout' | 'error';
+    reason: 'timeout' | 'rate_limit' | 'error';
   };
   tour_started: undefined;
   tour_step_viewed: {
@@ -144,10 +144,14 @@ export function trackEvent<K extends keyof AnalyticsEventMap>(
   }
 
   const properties = args[0];
-  if (properties !== undefined) {
-    posthog.capture(eventName, properties);
-  } else {
-    posthog.capture(eventName);
+  try {
+    if (properties !== undefined) {
+      posthog.capture(eventName, properties);
+    } else {
+      posthog.capture(eventName);
+    }
+  } catch {
+    // Ignore analytics errors so tracking can never break app behavior
   }
 }
 

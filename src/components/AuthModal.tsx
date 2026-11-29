@@ -5,7 +5,11 @@ import {
   markPendingOAuthSignIn,
   trackEvent,
 } from '../lib/analytics';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  ENABLE_GOOGLE_SIGNIN,
+  isSupabaseConfigured,
+  supabase,
+} from '../lib/supabase';
 
 interface AuthModalProps {
   open: boolean;
@@ -177,34 +181,41 @@ export function AuthModal({
           </div>
         )}
 
-        <div className="mt-5">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void handleGoogleSignIn()}
-            className="inline-flex w-full items-center justify-center gap-2.5 rounded-[10px] border border-[#EADFE3] bg-white px-4 py-2.5 text-sm font-medium text-[#2A1A24] transition-colors hover:bg-[#FBF7F4] disabled:opacity-50 cursor-pointer"
-          >
-            <svg
-              className="h-4 w-4 text-[#2A1A24]"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path
-                fill="currentColor"
-                d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z"
-              />
-            </svg>
-            <span>Sign in with Google</span>
-          </button>
-        </div>
+        {ENABLE_GOOGLE_SIGNIN && (
+          <>
+            <div className="mt-5">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void handleGoogleSignIn()}
+                className="inline-flex w-full items-center justify-center gap-2.5 rounded-[10px] border border-[#EADFE3] bg-white px-4 py-2.5 text-sm font-medium text-[#2A1A24] transition-colors hover:bg-[#FBF7F4] disabled:opacity-50 cursor-pointer"
+              >
+                <svg
+                  className="h-4 w-4 text-[#2A1A24]"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="currentColor"
+                    d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z"
+                  />
+                </svg>
+                <span>Sign in with Google</span>
+              </button>
+            </div>
 
-        <div className="my-5 flex items-center gap-3 text-xs text-[#6B5560]">
-          <div className="h-px flex-1 bg-[#EADFE3]" />
-          <span>or with email</span>
-          <div className="h-px flex-1 bg-[#EADFE3]" />
-        </div>
+            <div className="my-5 flex items-center gap-3 text-xs text-[#6B5560]">
+              <div className="h-px flex-1 bg-[#EADFE3]" />
+              <span>or with email</span>
+              <div className="h-px flex-1 bg-[#EADFE3]" />
+            </div>
+          </>
+        )}
 
-        <form onSubmit={(e) => void handleEmailSubmit(e)} className="space-y-4">
+        <form
+          onSubmit={(e) => void handleEmailSubmit(e)}
+          className={`${ENABLE_GOOGLE_SIGNIN ? '' : 'mt-5 '}space-y-4`}
+        >
           <div>
             <label
               htmlFor="auth-email"
