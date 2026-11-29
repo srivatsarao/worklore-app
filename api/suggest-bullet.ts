@@ -1,4 +1,6 @@
 import {
+  BULLET_THINKING_CONFIG,
+  bulletUsesApproximateAnswerNumber,
   GEMINI_MODEL,
   getGeminiClient,
   SUGGEST_BULLET_RESPONSE_SCHEMA,
@@ -15,6 +17,9 @@ import {
 } from './_lib/security.js';
 
 interface SuggestBulletRequestBody {
+  projectTitle?: string;
+  roleAtTime?: string;
+  hiddenNameLabels?: string[];
   verb?: string;
   bulletType?: string;
   currentText?: string;
@@ -29,11 +34,20 @@ interface SuggestBulletRequestBody {
     what_you_did?: string;
     result?: string;
   };
+  statuses?: {
+    goal?: string;
+    problem?: string;
+    role?: string;
+    decisions?: string;
+    what_you_did?: string;
+    result?: string;
+  };
 }
 
 export interface SuggestBulletGeminiResponse {
   bullet: string;
   sources: string[];
+  has_estimate: boolean;
 }
 
 export default async function handler(
@@ -50,9 +64,17 @@ export default async function handler(
     return;
   }
 
-  const { answers } = body;
+  const { answers, statuses } = body;
+  const hiddenNameLabels = Array.isArray(body.hiddenNameLabels)
+    ? body.hiddenNameLabels
+        .filter((l): l is string => typeof l === 'string' && l.trim().length > 0)
+        .map((l) => l.trim().slice(0, MAX_LABEL_CHARS))
+        .slice(0, 6)
+    : [];
 
   if (
+    exceedsMaxChars(body.projectTitle, MAX_LABEL_CHARS) ||
+    exceedsMaxChars(body.roleAtTime, MAX_LABEL_CHARS) ||
     exceedsMaxChars(body.verb, MAX_LABEL_CHARS) ||
     exceedsMaxChars(body.bulletType, MAX_LABEL_CHARS) ||
     exceedsMaxChars(body.currentText, 1000) ||
@@ -77,13 +99,26 @@ export default async function handler(
     return;
   }
 
+  const bulletFocusInstruction =
+    body.bulletType === 'decision'
+      ? 'Focus: "decision" bullet from decisions (past-tense action verb + the choice made + why it mattered for users or delivery).'
+      : body.bulletType === 'ownership'
+        ? 'Focus: "ownership" bullet from role + what_you_did (past-tense action verb + what they owned in outcome-level terms + scope or collaborators).'
+        : 'Focus: "result" bullet from what_you_did + result (past-tense action verb + outcome-level deliverable described by its purpose for users + hidden-name label for whom if present + specific result linked with a cause word like "reducing", "cutting", "increasing", or "so that"; if result is missing, end after what was delivered).';
+
   const verbValue = typeof body.verb === 'string' ? body.verb.trim() : '';
+  const currentDraft = (body.currentText || body.what || '').trim();
   const prompt = [
-    body.bulletType ? `Bullet focus: ${body.bulletType}` : '',
-    'Current bullet draft:',
-    verbValue ? `- Action verb: ${verbValue}` : '- Action verb: (choose from verbs used in answers)',
-    body.currentText ? `- Draft text: ${body.currentText}` : '',
-    body.what ? `- What: ${body.what}` : '',
+    body.projectTitle?.trim() ? `Project title: ${body.projectTitle.trim()}` : '',
+    body.roleAtTime?.trim() ? `User's role title: ${body.roleAtTime.trim()}` : '',
+    hiddenNameLabels.length > 0
+      ? `Hidden-name client/organization label(s) to use for "for whom" where helpful: ${hiddenNameLabels.join(', ')}`
+      : '',
+    bulletFocusInstruction,
+    '',
+    'Current bullet draft (rewrite cleanly into ONE sentence under 30 words with no semicolons):',
+    verbValue ? `- Action verb hint: ${verbValue}` : '- Action verb: choose a strong past-tense verb from the user answers',
+    currentDraft ? `- Current text: ${currentDraft}` : '- Current text: (empty — write from the relevant answers below)',
     body.how ? `- How: ${body.how}` : '',
     body.result ? `- Result: ${body.result}` : '',
     '',
@@ -107,8 +142,10 @@ export default async function handler(
           systemInstruction: SUGGEST_BULLET_SYSTEM_INSTRUCTION,
           responseMimeType: 'application/json',
           responseSchema: SUGGEST_BULLET_RESPONSE_SCHEMA,
+          thinkingConfig: BULLET_THINKING_CONFIG,
         },
       }),
+      11500,
     );
 
     const rawText = (response.text ?? '').trim();
@@ -125,13 +162,21 @@ export default async function handler(
       return;
     }
 
+    const rawBullet = parsed.bullet.trim();
+    const hadEstimateTag = /\(estimate\)\s*$/i.test(rawBullet);
+    const cleanedBullet = rawBullet.replace(/\s*\(estimate\)\s*$/i, '').trim();
     const validSources = Array.isArray(parsed.sources)
       ? parsed.sources.filter((s): s is string => typeof s === 'string')
       : [];
+    const hasEstimate =
+      Boolean(parsed.has_estimate) ||
+      hadEstimateTag ||
+      bulletUsesApproximateAnswerNumber(cleanedBullet, answers, statuses);
 
     res.status(200).json({
-      bullet: parsed.bullet.trim(),
+      bullet: cleanedBullet,
       sources: validSources,
+      has_estimate: hasEstimate,
     });
   } catch (err) {
     console.error('[api/suggest-bullet] Gemini error:', err);

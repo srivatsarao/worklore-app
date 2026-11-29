@@ -296,31 +296,22 @@ export function InterviewDemoSection() {
                     </div>
                   )}
 
-                  {/* 3. Pen-squiggle thinking loader */}
+                  {/* 3. Thinking placeholder — matches interviewer follow-up position & typography */}
                   {showThinking && (
-                    <div className="flex items-start animate-message-fade">
-                      <div className="inline-flex items-center gap-2.5 rounded-[16px] border border-[#EADFE3] bg-[#FBF7F4] px-3.5 py-2.5">
-                        <svg
-                          width="36"
-                          height="16"
-                          viewBox="0 0 36 16"
-                          fill="none"
-                          className="shrink-0 overflow-visible"
-                        >
-                          <path
-                            d="M2 10.5 C6 3, 10 3, 13.5 9.5 C16.5 14.5, 20.5 14, 24 7.5 C27 2.5, 31 4, 34 9.5"
-                            stroke="#5B2147"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            pathLength={1}
-                            className="animate-squiggle-draw"
-                          />
-                        </svg>
-                        <span className="font-sans text-[13px] text-[#6B5560]">
-                          Thinking about your answer…
+                    <div className="max-w-[92%] animate-message-fade">
+                      <p className="mb-1 font-sans text-[11px] font-medium text-[#8E3870]">
+                        Follow-up · Result
+                      </p>
+                      <p className="min-h-[1.42em] font-display text-[17px] leading-[1.42] text-[#8A7480] sm:text-[18px]">
+                        <span>Thinking</span>
+                        <span className="motion-reduce:hidden">
+                          <span className="animate-thinking-dot-1">.</span>
+                          <span className="animate-thinking-dot-2">.</span>
+                          <span className="animate-thinking-dot-3">.</span>
                         </span>
-                      </div>
+                        <span className="hidden motion-reduce:inline">…</span>
+                        <span className="animate-cursor-blink ml-[2px] inline-block h-[1em] w-[2px] align-[-0.14em] bg-[#5B2147]" />
+                      </p>
                     </div>
                   )}
 

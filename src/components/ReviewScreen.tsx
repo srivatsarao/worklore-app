@@ -1,19 +1,27 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  KeyboardEvent as ReactKeyboardEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
   Bookmark,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
-  PenLine,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   ThumbsDown,
   ThumbsUp,
   Trash2,
-  X,
 } from 'lucide-react';
 import { trackEvent } from '../lib/analytics';
 import {
@@ -31,7 +39,9 @@ import {
   BULLET_META,
   BULLET_ORDER,
   bulletHasApproximateNumber,
+  bulletUsesNumberFromApproximateAnswer,
   composeBulletParts,
+  dedupeElementAnswers,
   ELEMENT_DEFINITIONS,
   ELEMENT_MAP,
   evaluateElementStatus,
@@ -40,6 +50,7 @@ import {
   getCombinedElementAnswer,
   getPreferredResultAnswer,
   makeId,
+  mergeElementAnswers,
   normalizeStatus,
   validateAiBullet,
 } from '../utils/workloreEngine';
@@ -94,25 +105,50 @@ export function ReviewScreen({
   const [highlightedKey, setHighlightedKey] = useState<ElementKey | null>(null);
   const [copied, setCopied] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
-  const [isGeneratingBullets, setIsGeneratingBullets] = useState(
-    !project.bulletsSeeded,
+
+  const hasAnyAnswer = useMemo(
+    () =>
+      ELEMENT_DEFINITIONS.some(
+        (def) =>
+          normalizeStatus(project.elements[def.key].status) !== 'missing' &&
+          getCombinedElementAnswer(project.elements[def.key]).length > 0,
+      ),
+    [project.elements],
   );
-  const [suggestLoadingId, setSuggestLoadingId] = useState<string | null>(null);
-  const [pendingSuggestions, setPendingSuggestions] = useState<
-    Record<string, { bullet: string; sources: string[] }>
-  >({});
-  const [suggestionNotices, setSuggestionNotices] = useState<
-    Record<string, string>
-  >({});
+
+  const shouldAutoGenerateOnOpen = useMemo(() => {
+    if (!hasAnyAnswer) return false;
+    if (!project.bulletsSeeded) return true;
+    const active = project.bullets.filter((b) => b.isActive);
+    const hasAiOrUserEdited = active.some(
+      (b) => b.source === 'ai' || Boolean(b.userEdited),
+    );
+    return !hasAiOrUserEdited;
+  }, [hasAnyAnswer, project.bullets, project.bulletsSeeded]);
+
+  const [isGeneratingBullets, setIsGeneratingBullets] = useState(
+    shouldAutoGenerateOnOpen,
+  );
+  const [rewriteLoadingId, setRewriteLoadingId] = useState<string | null>(null);
+  const [rewriteNotices, setRewriteNotices] = useState<Record<string, string>>(
+    {},
+  );
   const [bulletFeedback, setBulletFeedback] = useState<
     Record<string, BulletFeedbackState>
+  >({});
+  const [editingBulletId, setEditingBulletId] = useState<string | null>(null);
+  const [bulletEditDraft, setBulletEditDraft] = useState('');
+  const [expandedSources, setExpandedSources] = useState<
+    Record<string, boolean>
   >({});
 
   const storyRefs = useRef<Partial<Record<ElementKey, HTMLDivElement | null>>>(
     {},
   );
-  const bulletFieldStartRef = useRef<Record<string, string>>({});
+  const inlineBulletInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const editingBulletStartRef = useRef<string>('');
   const generationInFlightRef = useRef(false);
+  const hasAutoTriggeredRef = useRef(false);
   const feedbackTimersRef = useRef<Record<string, number>>({});
   const pendingFeedbackPayloadRef = useRef<
     Record<
@@ -135,11 +171,20 @@ export function ReviewScreen({
     [allMaskedAnswersText],
   );
 
-  const generateBulletsFromAnswers = useCallback(async () => {
-    if (generationInFlightRef.current) return;
-    generationInFlightRef.current = true;
-    setIsGeneratingBullets(true);
+  const hiddenNameLabels = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          (project.hiddenNames ?? [])
+            .filter((rule) => rule.original.trim().length > 0)
+            .map((rule) => rule.replacement.trim() || 'a company')
+            .filter(Boolean),
+        ),
+      ),
+    [project.hiddenNames],
+  );
 
+  const buildMaskedAnswersPayload = useCallback(() => {
     const mask = (text: string) =>
       applyHiddenNamesPlainText(text, project.hiddenNames);
 
@@ -151,7 +196,10 @@ export function ReviewScreen({
       problem:
         normalizeStatus(project.elements.problem.status) === 'missing'
           ? ''
-          : mask(getCombinedElementAnswer(project.elements.problem)).slice(0, 2000),
+          : mask(getCombinedElementAnswer(project.elements.problem)).slice(
+              0,
+              2000,
+            ),
       role:
         normalizeStatus(project.elements.role.status) === 'missing'
           ? ''
@@ -159,15 +207,24 @@ export function ReviewScreen({
       decisions:
         normalizeStatus(project.elements.decisions.status) === 'missing'
           ? ''
-          : mask(getCombinedElementAnswer(project.elements.decisions)).slice(0, 2000),
+          : mask(getCombinedElementAnswer(project.elements.decisions)).slice(
+              0,
+              2000,
+            ),
       what_you_did:
         normalizeStatus(project.elements.actions.status) === 'missing'
           ? ''
-          : mask(getCombinedElementAnswer(project.elements.actions)).slice(0, 2000),
+          : mask(getCombinedElementAnswer(project.elements.actions)).slice(
+              0,
+              2000,
+            ),
       result:
         normalizeStatus(project.elements.result.status) === 'missing'
           ? ''
-          : mask(getPreferredResultAnswer(project.elements.result)).slice(0, 2000),
+          : mask(getPreferredResultAnswer(project.elements.result)).slice(
+              0,
+              2000,
+            ),
     };
 
     const statuses = {
@@ -179,14 +236,25 @@ export function ReviewScreen({
       result: normalizeStatus(project.elements.result.status),
     };
 
+    return { mask, maskedPayloadAnswers, statuses };
+  }, [project.elements, project.hiddenNames]);
+
+  const generateBulletsFromAnswers = useCallback(async () => {
+    if (generationInFlightRef.current) return;
+    generationInFlightRef.current = true;
+    setIsGeneratingBullets(true);
+
+    const { mask, maskedPayloadAnswers, statuses } =
+      buildMaskedAnswersPayload();
+
     const validationCorpus = buildAllMaskedAnswersText(
       project.elements,
       project.hiddenNames,
-      [project.projectTitle, project.roleAtTime],
+      [project.projectTitle, project.roleAtTime, ...hiddenNameLabels],
     );
 
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 8000);
+    const timeoutId = window.setTimeout(() => controller.abort(), 12000);
 
     try {
       const response = await fetch('/api/generate-bullets', {
@@ -196,6 +264,7 @@ export function ReviewScreen({
         body: JSON.stringify({
           projectTitle: mask(project.projectTitle).slice(0, 300),
           roleAtTime: mask(project.roleAtTime).slice(0, 300),
+          hiddenNameLabels,
           answers: maskedPayloadAnswers,
           statuses,
         }),
@@ -216,10 +285,10 @@ export function ReviewScreen({
       const nextBullets: ResumeBullet[] = BULLET_ORDER.map((type, idx) => {
         const aiItem =
           data.bullets?.find((b) => b && b.type === type) ?? data.bullets?.[idx];
-        const rawText =
-          aiItem && typeof aiItem.text === 'string'
-            ? aiItem.text.replace(/\s*\(estimate\)\s*$/i, '').trim()
-            : '';
+        const rawOriginal =
+          aiItem && typeof aiItem.text === 'string' ? aiItem.text.trim() : '';
+        const hadEstimateTag = /\(estimate\)\s*$/i.test(rawOriginal);
+        const rawText = rawOriginal.replace(/\s*\(estimate\)\s*$/i, '').trim();
 
         const check = validateAiBullet(
           rawText,
@@ -235,7 +304,6 @@ export function ReviewScreen({
           );
         }
 
-        // If the AI returned empty for a covered source element, provide a clean editable fallback starter
         const primaryMissing =
           (type === 'result' &&
             statuses.what_you_did === 'missing' &&
@@ -256,7 +324,12 @@ export function ReviewScreen({
         const hasEst = bulletHasApproximateNumber(
           maskedText,
           Boolean(aiItem?.has_estimate) ||
-            (type === 'result' && statuses.result === 'rough'),
+            hadEstimateTag ||
+            bulletUsesNumberFromApproximateAnswer(
+              maskedText,
+              project.elements,
+              project.hiddenNames,
+            ),
         );
 
         return {
@@ -269,6 +342,7 @@ export function ReviewScreen({
           result: '',
           isActive: true,
           source: rawText ? 'ai' : 'fallback',
+          userEdited: false,
           hasEstimate: hasEst,
           acceptedBullet: null,
           acceptedSources: Array.isArray(aiItem?.sources)
@@ -305,25 +379,32 @@ export function ReviewScreen({
       generationInFlightRef.current = false;
       setIsGeneratingBullets(false);
     }
-  }, [onUpdateProject, project]);
+  }, [
+    buildMaskedAnswersPayload,
+    hiddenNameLabels,
+    onUpdateProject,
+    project.elements,
+    project.hiddenNames,
+    project.projectTitle,
+    project.roleAtTime,
+  ]);
 
   useEffect(() => {
-    if (!project.bulletsSeeded) {
+    if (shouldAutoGenerateOnOpen && !hasAutoTriggeredRef.current) {
+      hasAutoTriggeredRef.current = true;
       void generateBulletsFromAnswers();
     }
-  }, [generateBulletsFromAnswers, project.bulletsSeeded]);
+  }, [generateBulletsFromAnswers, shouldAutoGenerateOnOpen]);
 
-  const handleFieldFocus = (fieldKey: string, initialValue: string) => {
-    bulletFieldStartRef.current[fieldKey] = initialValue;
-  };
-
-  const handleFieldBlur = (fieldKey: string, currentValue: string) => {
-    const startValue = bulletFieldStartRef.current[fieldKey];
-    delete bulletFieldStartRef.current[fieldKey];
-    if (startValue !== undefined && startValue !== currentValue) {
-      trackEvent('bullet_edited');
+  useEffect(() => {
+    if (!editingBulletId) return;
+    const el = inlineBulletInputRef.current;
+    if (el) {
+      el.focus();
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
     }
-  };
+  }, [editingBulletId]);
 
   useEffect(() => {
     if (!highlightedKey) return;
@@ -458,12 +539,15 @@ export function ReviewScreen({
       editDraft.trim(),
       project.hiddenNames,
     );
+    const dedupedAnswers = masked ? dedupeElementAnswers([masked]) : [];
+    const dedupedCombined =
+      dedupedAnswers.length > 0 ? mergeElementAnswers(dedupedAnswers) : '';
     const prevEl = project.elements[key];
     const nextStatus = evaluateElementStatus(
       key,
-      masked,
+      dedupedCombined,
       prevEl.isEstimateFlagged,
-      prevEl.skippedOrNotSure && !masked,
+      prevEl.skippedOrNotSure && !dedupedCombined,
     );
 
     onUpdateProject((prev) => ({
@@ -472,10 +556,12 @@ export function ReviewScreen({
         ...prev.elements,
         [key]: {
           ...prev.elements[key],
-          answerText: masked,
-          answers: masked ? [masked] : [],
+          answerText: dedupedCombined,
+          answers: dedupedAnswers,
           status: nextStatus,
-          skippedOrNotSure: masked ? false : prev.elements[key].skippedOrNotSure,
+          skippedOrNotSure: dedupedCombined
+            ? false
+            : prev.elements[key].skippedOrNotSure,
         },
       },
     }));
@@ -491,7 +577,13 @@ export function ReviewScreen({
     patch: Partial<
       Pick<
         ResumeBullet,
-        'verb' | 'text' | 'hasEstimate' | 'source' | 'acceptedBullet' | 'acceptedSources'
+        | 'verb'
+        | 'text'
+        | 'hasEstimate'
+        | 'source'
+        | 'userEdited'
+        | 'acceptedBullet'
+        | 'acceptedSources'
       >
     >,
   ) => {
@@ -506,8 +598,11 @@ export function ReviewScreen({
             : bulletHasApproximateNumber(
                 nextText,
                 b.hasEstimate ||
-                  (b.type === 'result' &&
-                    normalizeStatus(prev.elements.result.status) === 'rough'),
+                  bulletUsesNumberFromApproximateAnswer(
+                    nextText,
+                    prev.elements,
+                    prev.hiddenNames,
+                  ),
               );
         return {
           ...b,
@@ -518,39 +613,77 @@ export function ReviewScreen({
     }));
   };
 
-  const handleSuggestWording = async (bullet: ResumeBullet) => {
-    if (suggestLoadingId) return;
+  const startInlineBulletEdit = (bullet: ResumeBullet) => {
+    if (rewriteLoadingId === bullet.id) return;
+    editingBulletStartRef.current = bullet.text;
+    setBulletEditDraft(bullet.text);
+    setEditingBulletId(bullet.id);
+  };
 
-    setSuggestLoadingId(bullet.id);
-    setSuggestionNotices((prev) => {
+  const commitInlineBulletEdit = (bullet: ResumeBullet) => {
+    if (editingBulletId !== bullet.id) return;
+    const nextVal = bulletEditDraft.replace(/\r?\n/g, ' ').trim();
+    const startVal = editingBulletStartRef.current.trim();
+    setEditingBulletId(null);
+
+    if (nextVal !== startVal) {
+      trackEvent('bullet_edited');
+      updateBullet(bullet.id, {
+        text: nextVal,
+        verb: extractLeadingVerb(nextVal) || bullet.verb,
+        userEdited: nextVal.length > 0,
+      });
+    }
+  };
+
+  const cancelInlineBulletEdit = () => {
+    setEditingBulletId(null);
+    setBulletEditDraft('');
+  };
+
+  const handleInlineBulletKeyDown = (
+    e: ReactKeyboardEvent<HTMLTextAreaElement>,
+    bullet: ResumeBullet,
+  ) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      commitInlineBulletEdit(bullet);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      cancelInlineBulletEdit();
+    }
+  };
+
+  const handleRewriteBullet = async (bullet: ResumeBullet) => {
+    if (rewriteLoadingId || isGeneratingBullets) return;
+
+    if (editingBulletId === bullet.id) {
+      setEditingBulletId(null);
+    }
+
+    setRewriteLoadingId(bullet.id);
+    setRewriteNotices((prev) => {
       const next = { ...prev };
       delete next[bullet.id];
       return next;
     });
 
-    const mask = (text: string) =>
-      applyHiddenNamesPlainText(text, project.hiddenNames);
-
-    const maskedAnswers = {
-      goal: mask(getCombinedElementAnswer(project.elements.goal)).slice(0, 2000),
-      problem: mask(getCombinedElementAnswer(project.elements.problem)).slice(0, 2000),
-      role: mask(getCombinedElementAnswer(project.elements.role)).slice(0, 2000),
-      decisions: mask(getCombinedElementAnswer(project.elements.decisions)).slice(0, 2000),
-      what_you_did: mask(getCombinedElementAnswer(project.elements.actions)).slice(0, 2000),
-      result:
-        normalizeStatus(project.elements.result.status) === 'missing'
-          ? ''
-          : mask(getPreferredResultAnswer(project.elements.result)).slice(0, 2000),
-    };
+    const { mask, maskedPayloadAnswers, statuses } =
+      buildMaskedAnswersPayload();
 
     const validationCorpus = buildAllMaskedAnswersText(
       project.elements,
       project.hiddenNames,
-      [bullet.text, project.projectTitle, project.roleAtTime],
+      [
+        bullet.text,
+        project.projectTitle,
+        project.roleAtTime,
+        ...hiddenNameLabels,
+      ],
     );
 
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 8000);
+    const timeoutId = window.setTimeout(() => controller.abort(), 12000);
 
     try {
       const response = await fetch('/api/suggest-bullet', {
@@ -558,12 +691,20 @@ export function ReviewScreen({
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
+          projectTitle: mask(project.projectTitle).slice(0, 300),
+          roleAtTime: mask(project.roleAtTime).slice(0, 300),
+          hiddenNameLabels,
+          bulletType: bullet.type,
           verb: bullet.verb || '',
+          currentText: mask(bullet.text).slice(0, 1000),
           what: mask(bullet.text).slice(0, 1000),
           how: '',
           result:
-            bullet.type === 'result' ? maskedAnswers.result.slice(0, 1000) : '',
-          answers: maskedAnswers,
+            bullet.type === 'result'
+              ? maskedPayloadAnswers.result.slice(0, 1000)
+              : '',
+          answers: maskedPayloadAnswers,
+          statuses,
         }),
       });
 
@@ -574,13 +715,16 @@ export function ReviewScreen({
       const data = (await response.json()) as {
         bullet?: string;
         sources?: string[];
+        has_estimate?: boolean;
       };
 
       if (typeof data.bullet !== 'string' || !data.bullet.trim()) {
-        throw new Error('Empty suggestion');
+        throw new Error('Empty rewrite');
       }
 
-      const candidate = data.bullet.replace(/\s*\(estimate\)\s*$/i, '').trim();
+      const rawCandidate = data.bullet.trim();
+      const hadEstimateTag = /\(estimate\)\s*$/i.test(rawCandidate);
+      const candidate = rawCandidate.replace(/\s*\(estimate\)\s*$/i, '').trim();
       const validation = validateAiBullet(
         candidate,
         validationCorpus,
@@ -588,26 +732,45 @@ export function ReviewScreen({
       );
 
       if (!validation.valid) {
-        setPendingSuggestions((prev) => {
-          const next = { ...prev };
-          delete next[bullet.id];
-          return next;
-        });
-        setSuggestionNotices((prev) => ({
+        setRewriteNotices((prev) => ({
           ...prev,
           [bullet.id]:
-            'Kept your bullet — the suggested wording did not pass our accuracy check.',
+            'Kept your bullet — the rewrite did not pass our accuracy check.',
         }));
         return;
       }
 
-      setPendingSuggestions((prev) => ({
-        ...prev,
-        [bullet.id]: {
-          bullet: mask(candidate),
-          sources: Array.isArray(data.sources) ? data.sources : [],
-        },
-      }));
+      const maskedBullet = mask(candidate);
+      const hasEst = bulletHasApproximateNumber(
+        maskedBullet,
+        Boolean(data.has_estimate) ||
+          hadEstimateTag ||
+          bulletUsesNumberFromApproximateAnswer(
+            maskedBullet,
+            project.elements,
+            project.hiddenNames,
+          ),
+      );
+
+      trackEvent('bullet_edited');
+      updateBullet(bullet.id, {
+        text: maskedBullet,
+        verb: extractLeadingVerb(maskedBullet),
+        source: 'ai',
+        userEdited: false,
+        hasEstimate: hasEst,
+        acceptedBullet: null,
+        acceptedSources: Array.isArray(data.sources)
+          ? data.sources
+          : BULLET_META[bullet.type].sourceKeys,
+      });
+
+      setBulletFeedback((prev) => {
+        if (!prev[bullet.id]) return prev;
+        const next = { ...prev };
+        delete next[bullet.id];
+        return next;
+      });
     } catch (err) {
       const reason =
         controller.signal.aborted ||
@@ -615,41 +778,15 @@ export function ReviewScreen({
           ? 'timeout'
           : 'error';
       trackEvent('ai_fallback_used', { reason });
-      setSuggestionNotices((prev) => ({
+      setRewriteNotices((prev) => ({
         ...prev,
         [bullet.id]:
-          'Could not fetch a wording suggestion right now — your bullet is unchanged.',
+          'Could not rewrite right now — your bullet is unchanged.',
       }));
     } finally {
       window.clearTimeout(timeoutId);
-      setSuggestLoadingId(null);
+      setRewriteLoadingId(null);
     }
-  };
-
-  const handleAcceptSuggestion = (bulletId: string) => {
-    const suggestion = pendingSuggestions[bulletId];
-    if (!suggestion) return;
-    trackEvent('bullet_edited');
-    updateBullet(bulletId, {
-      text: suggestion.bullet,
-      verb: extractLeadingVerb(suggestion.bullet),
-      source: 'ai',
-      acceptedBullet: null,
-      acceptedSources: suggestion.sources,
-    });
-    setPendingSuggestions((prev) => {
-      const next = { ...prev };
-      delete next[bulletId];
-      return next;
-    });
-  };
-
-  const handleDismissSuggestion = (bulletId: string) => {
-    setPendingSuggestions((prev) => {
-      const next = { ...prev };
-      delete next[bulletId];
-      return next;
-    });
   };
 
   const moveBullet = (activeIdx: number, direction: -1 | 1) => {
@@ -675,6 +812,9 @@ export function ReviewScreen({
   const removeBullet = (id: string) => {
     if (activeBullets.length <= 1) return;
     trackEvent('bullet_edited');
+    if (editingBulletId === id) {
+      setEditingBulletId(null);
+    }
     onUpdateProject((prev) => ({
       ...prev,
       bullets: prev.bullets.map((b) =>
@@ -691,7 +831,14 @@ export function ReviewScreen({
       ...prev,
       bullets: prev.bullets.map((b) =>
         b.id === firstInactive.id
-          ? { ...b, isActive: true, verb: '', text: '' }
+          ? {
+              ...b,
+              isActive: true,
+              verb: '',
+              text: '',
+              source: 'fallback',
+              userEdited: false,
+            }
           : b,
       ),
     }));
@@ -727,10 +874,16 @@ export function ReviewScreen({
     }
   };
 
-  // Before/After "After" shows Bullet 1 (the Result bullet) exactly as on the Review screen
+  // Before/After "After" shows Bullet 1 only when it's an AI bullet that passed guardrails
+  // or a bullet the user wrote or edited.
   const resultBulletItem =
     composedActiveBullets.find((item) => item.bullet.type === 'result') ??
     composedActiveBullets[0];
+  const isAfterReady =
+    !isGeneratingBullets &&
+    Boolean(resultBulletItem?.composed.hasContent) &&
+    (resultBulletItem?.bullet.source === 'ai' ||
+      Boolean(resultBulletItem?.bullet.userEdited));
   const hasPastedNotes = project.pastedNotes.trim().length > 0;
 
   return (
@@ -829,35 +982,33 @@ export function ReviewScreen({
                 />
               </p>
             </div>
-            <div className="rounded-[10px] border border-[#EADFE3] bg-[#F5EDF1]/60 p-4">
-              <p className="text-xs font-medium text-[#5B2147]">After</p>
-              <p className="mt-2 text-sm leading-relaxed text-[#2A1A24]">
-                {isGeneratingBullets ? (
-                  <span className="text-[#6B5560]">
-                    Drafting your Result bullet from your answers…
-                  </span>
-                ) : resultBulletItem?.composed.hasContent ? (
-                  <>
-                    <MaskedText
-                      text={resultBulletItem.composed.plainText}
-                      hiddenNames={project.hiddenNames}
-                    />
-                    {resultBulletItem.composed.hasEstimate && (
-                      <>
-                        {' '}
-                        <span className="text-xs font-medium text-[#8A5A12]">
-                          (estimate)
-                        </span>
-                      </>
-                    )}
-                  </>
-                ) : (
-                  <span className="text-[#6B5560]">
-                    Fill in Bullet 1 below to see your updated line here.
-                  </span>
-                )}
-              </p>
-            </div>
+
+            {isAfterReady && resultBulletItem ? (
+              <div className="rounded-[10px] border border-[#EADFE3] bg-[#F5EDF1]/60 p-4">
+                <p className="text-xs font-medium text-[#5B2147]">After</p>
+                <p className="mt-2 text-sm leading-relaxed text-[#2A1A24]">
+                  <MaskedText
+                    text={resultBulletItem.composed.plainText}
+                    hiddenNames={project.hiddenNames}
+                  />
+                  {resultBulletItem.composed.hasEstimate && (
+                    <>
+                      {' '}
+                      <span className="text-xs font-medium text-[#8A5A12]">
+                        (estimate)
+                      </span>
+                    </>
+                  )}
+                </p>
+              </div>
+            ) : (
+              <div className="flex items-center px-1 py-2">
+                <p className="text-sm text-[#6B5560]">
+                  Your &apos;after&apos; appears once your result bullet is
+                  ready.
+                </p>
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -865,52 +1016,60 @@ export function ReviewScreen({
       {/* Main Two-Column Review Layout: Bullet Builder + Project Story Card */}
       <div className="mt-8 grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
         {/* Left/Primary: Bullet Builder (7 cols) */}
-        <section aria-label="Bullet builder" className="space-y-5 lg:col-span-7">
+        <section aria-label="Bullet builder" className="space-y-4 lg:col-span-7">
           <div className="flex items-baseline justify-between gap-4">
             <h2 className="font-display text-2xl font-medium text-[#2A1A24]">
               Your resume bullets
             </h2>
             <span className="text-xs text-[#6B5560] tabular-nums">
-              {activeBullets.length} of 3 bullets
+              {isGeneratingBullets ? 3 : activeBullets.length} of 3 bullets
             </span>
           </div>
 
           {isGeneratingBullets && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="flex items-center gap-3 rounded-[12px] border border-[#EADFE3] bg-white px-5 py-6"
-            >
-              <svg
-                width="36"
-                height="16"
-                viewBox="0 0 36 16"
-                fill="none"
-                aria-hidden="true"
-                className="shrink-0 overflow-visible"
-              >
-                <path
-                  d="M2 10.5 C6 3, 10 3, 13.5 9.5 C16.5 14.5, 20.5 14, 24 7.5 C27 2.5, 31 4, 34 9.5"
-                  stroke="#5B2147"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  pathLength={1}
-                  className="animate-squiggle-draw"
-                />
-              </svg>
-              <span className="text-[15px] text-[#6B5560]">
-                Drafting your bullets from your answers…
-              </span>
+            <div role="status" aria-live="polite" className="space-y-4">
+              <span className="sr-only">Writing your bullets</span>
+              {BULLET_ORDER.map((type, index) => {
+                const meta = BULLET_META[type];
+                return (
+                  <article
+                    key={`loading-${type}`}
+                    className="rounded-[12px] border border-[#EADFE3] bg-white p-5 sm:p-6"
+                  >
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                      <h3 className="font-display text-base font-medium text-[#2A1A24] tabular-nums whitespace-nowrap">
+                        Bullet {index + 1} · {meta.title}
+                      </h3>
+                    </div>
+                    <p
+                      aria-hidden="true"
+                      className="mt-3 min-h-[1.55em] font-display text-[18px] leading-[1.55] text-[#8A7480]"
+                    >
+                      <span>Writing your bullets</span>
+                      <span className="motion-reduce:hidden">
+                        <span className="animate-thinking-dot-1">.</span>
+                        <span className="animate-thinking-dot-2">.</span>
+                        <span className="animate-thinking-dot-3">.</span>
+                      </span>
+                      <span className="hidden motion-reduce:inline">…</span>
+                      <span className="animate-cursor-blink ml-[2px] inline-block h-[1em] w-[2px] align-[-0.14em] bg-[#5B2147]" />
+                    </p>
+                  </article>
+                );
+              })}
             </div>
           )}
 
           {!isGeneratingBullets &&
             composedActiveBullets.map(({ bullet, composed }, index) => {
               const meta = BULLET_META[bullet.type] ?? BULLET_META.result;
-              const pendingSuggestion = pendingSuggestions[bullet.id];
-              const suggestionNotice = suggestionNotices[bullet.id];
-              const isSuggesting = suggestLoadingId === bullet.id;
+              const rewriteNotice = rewriteNotices[bullet.id];
+              const isRewriting = rewriteLoadingId === bullet.id;
+              const isEditingInline = editingBulletId === bullet.id;
+              const isFallbackEmpty =
+                bullet.source === 'fallback' && !composed.hasContent;
+              const isSourcesOpen =
+                expandedSources[bullet.id] ?? isFallbackEmpty;
 
               const verbOptions = Array.from(
                 new Set([
@@ -945,35 +1104,38 @@ export function ReviewScreen({
                   ),
               );
 
+              const feedback = bulletFeedback[bullet.id];
+              const isUp = feedback?.rating === 'up';
+              const isDown = feedback?.rating === 'down';
+              const selectedReasons = feedback?.reasons ?? [];
+
               return (
                 <article
                   key={bullet.id}
                   className="rounded-[12px] border border-[#EADFE3] bg-white p-5 sm:p-6"
                 >
-                  {/* Bullet Card Header */}
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-baseline gap-2">
-                      <h3 className="font-display text-base font-medium text-[#2A1A24] tabular-nums">
-                        Bullet {index + 1} · {meta.title}
-                      </h3>
-                      <span className="text-xs text-[#6B5560]">
-                        ({meta.subtitle})
-                      </span>
-                    </div>
+                  {/* Single-Line Card Header (wraps icons below title on mobile only) */}
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                    <h3 className="font-display text-base font-medium text-[#2A1A24] tabular-nums whitespace-nowrap">
+                      Bullet {index + 1} · {meta.title}
+                    </h3>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
-                        onClick={() => void handleSuggestWording(bullet)}
+                        onClick={() => void handleRewriteBullet(bullet)}
                         disabled={
-                          Boolean(suggestLoadingId) || !hasAnySourceOrDraft
+                          Boolean(rewriteLoadingId) || !hasAnySourceOrDraft
                         }
-                        className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#EADFE3] bg-white px-3 py-1.5 text-xs font-medium text-[#5B2147] transition-colors hover:bg-[#FBF7F4] disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#EADFE3] bg-white px-2.5 py-1.5 text-xs font-medium text-[#5B2147] transition-colors hover:bg-[#FBF7F4] disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap cursor-pointer"
                       >
-                        <PenLine className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>
-                          {isSuggesting ? 'Tidying…' : 'Suggest wording'}
-                        </span>
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${
+                            isRewriting ? 'animate-spin motion-reduce:animate-none' : ''
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span>{isRewriting ? 'Rewriting…' : 'Rewrite'}</span>
                       </button>
 
                       <button
@@ -998,7 +1160,7 @@ export function ReviewScreen({
                         <button
                           type="button"
                           onClick={() => removeBullet(bullet.id)}
-                          aria-label={`Remove bullet ${index + 1}`}
+                          aria-label={`Delete bullet ${index + 1}`}
                           className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-[#6B5560] transition-colors hover:bg-[#FBF7F4] hover:text-[#2A1A24] cursor-pointer"
                         >
                           <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -1007,297 +1169,329 @@ export function ReviewScreen({
                     </div>
                   </div>
 
-                  {/* Live Preview */}
-                  <div className="mt-4 rounded-[10px] border border-[#EADFE3] bg-[#FBF7F4] px-4 py-3.5">
-                    {composed.hasContent ? (
-                      <p className="text-sm leading-relaxed text-[#2A1A24] sm:text-[15px]">
-                        <MaskedText
-                          text={composed.plainText}
-                          hiddenNames={project.hiddenNames}
+                  {/* Single Inline-Editable Bullet */}
+                  <div className="mt-3">
+                    {isRewriting ? (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="min-h-[1.55em] py-1"
+                      >
+                        <span className="sr-only">Rewriting bullet</span>
+                        <p
+                          aria-hidden="true"
+                          className="font-display text-[18px] leading-[1.55] text-[#8A7480]"
+                        >
+                          <span>Rewriting</span>
+                          <span className="motion-reduce:hidden">
+                            <span className="animate-thinking-dot-1">.</span>
+                            <span className="animate-thinking-dot-2">.</span>
+                            <span className="animate-thinking-dot-3">.</span>
+                          </span>
+                          <span className="hidden motion-reduce:inline">…</span>
+                          <span className="animate-cursor-blink ml-[2px] inline-block h-[1em] w-[2px] align-[-0.14em] bg-[#5B2147]" />
+                        </p>
+                      </div>
+                    ) : isEditingInline ? (
+                      <div>
+                        <label
+                          htmlFor={`bullet-inline-${bullet.id}`}
+                          className="sr-only"
+                        >
+                          Edit Bullet {index + 1} ({meta.title})
+                        </label>
+                        <textarea
+                          ref={inlineBulletInputRef}
+                          id={`bullet-inline-${bullet.id}`}
+                          rows={3}
+                          value={bulletEditDraft}
+                          onChange={(e) => setBulletEditDraft(e.target.value)}
+                          onBlur={() => commitInlineBulletEdit(bullet)}
+                          onKeyDown={(e) =>
+                            handleInlineBulletKeyDown(e, bullet)
+                          }
+                          placeholder="Write this bullet using the answers below"
+                          className="w-full rounded-[10px] border border-[#5B2147] bg-white px-3.5 py-2.5 text-[15px] leading-relaxed text-[#2A1A24] placeholder:text-[#7A6A72] focus:outline-none"
                         />
-                        {composed.hasEstimate && (
-                          <>
-                            {' '}
-                            <span className="text-xs font-medium text-[#8A5A12]">
-                              (estimate)
-                            </span>
-                          </>
-                        )}
-                      </p>
+                        <p className="mt-1 text-[11px] text-[#6B5560]">
+                          Press Enter or click outside to save.
+                        </p>
+                      </div>
+                    ) : composed.hasContent ? (
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Edit Bullet ${index + 1}: ${composed.plainText}`}
+                        onClick={() => startInlineBulletEdit(bullet)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            startInlineBulletEdit(bullet);
+                          }
+                        }}
+                        className="group -mx-2.5 rounded-[10px] border border-transparent px-2.5 py-2 transition-colors hover:border-[#EADFE3] hover:bg-[#FBF7F4]/70 focus-visible:outline-2 focus-visible:outline-[#5B2147] cursor-text"
+                      >
+                        <p className="text-[15px] leading-relaxed text-[#2A1A24]">
+                          <MaskedText
+                            text={composed.plainText}
+                            hiddenNames={project.hiddenNames}
+                          />
+                          {composed.hasEstimate && (
+                            <>
+                              {' '}
+                              <span className="text-xs font-medium text-[#8A5A12]">
+                                (estimate)
+                              </span>
+                            </>
+                          )}
+                        </p>
+                      </div>
                     ) : (
-                      <p className="text-sm text-[#6B5560]">
-                        {bullet.type === 'decision' &&
-                        normalizeStatus(project.elements.decisions.status) ===
-                          'missing'
-                          ? 'Decisions is missing — answer it or write this bullet in your own words.'
-                          : bullet.type === 'ownership' &&
-                              normalizeStatus(project.elements.role.status) ===
-                                'missing'
-                            ? 'Your role is missing — answer it or write this bullet in your own words.'
-                            : 'Write or edit this bullet in your own words below.'}
-                      </p>
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Write Bullet ${index + 1} (${meta.title})`}
+                        onClick={() => startInlineBulletEdit(bullet)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            startInlineBulletEdit(bullet);
+                          }
+                        }}
+                        className="rounded-[10px] border border-dashed border-[#D9CDD2] bg-[#FBF7F4]/60 px-3.5 py-3 text-sm text-[#7A6A72] transition-colors hover:border-[#9C8A93] focus-visible:outline-2 focus-visible:outline-[#5B2147] cursor-text"
+                      >
+                        Write this bullet using the answers below
+                      </div>
                     )}
 
                     {bullet.type === 'result' &&
                       normalizeStatus(project.elements.result.status) ===
                         'missing' && (
                         <p className="mt-2 text-xs font-medium text-[#8A5A12]">
-                          Result is missing — add a rough number or before-and-after to strengthen this bullet.
+                          Result is missing — add a rough number or
+                          before-and-after to strengthen this bullet.
                         </p>
                       )}
+
+                    {rewriteNotice && (
+                      <p
+                        className="mt-2 text-xs text-[#6B5560]"
+                        role="status"
+                      >
+                        {rewriteNotice}
+                      </p>
+                    )}
                   </div>
 
-                  {/* Quick Accuracy Feedback */}
-                  {(() => {
-                    const feedback = bulletFeedback[bullet.id];
-                    const isUp = feedback?.rating === 'up';
-                    const isDown = feedback?.rating === 'down';
-                    const selectedReasons = feedback?.reasons ?? [];
-
-                    return (
-                      <div className="mt-2.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="mr-1 text-xs text-[#6B5560]">
-                            Accurate?
+                  {/* Utility Row: Quick Accuracy Feedback + Show Sources Toggle */}
+                  <div className="mt-3 border-t border-[#F0E8EB] pt-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="mr-1 text-xs text-[#6B5560]">
+                          Accurate?
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Accurate"
+                          aria-pressed={isUp}
+                          onClick={() => handleBulletRating(bullet, 'up')}
+                          className={`inline-flex h-7 w-7 items-center justify-center rounded-[8px] transition-colors duration-150 cursor-pointer ${
+                            isUp
+                              ? 'bg-[#F5EDF1] text-[#5B2147]'
+                              : 'text-[#6B5560] hover:bg-[#FBF7F4] hover:text-[#2A1A24]'
+                          }`}
+                        >
+                          <ThumbsUp
+                            className="h-3.5 w-3.5"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Not accurate"
+                          aria-pressed={isDown}
+                          onClick={() => handleBulletRating(bullet, 'down')}
+                          className={`inline-flex h-7 w-7 items-center justify-center rounded-[8px] transition-colors duration-150 cursor-pointer ${
+                            isDown
+                              ? 'bg-[#F5EDF1] text-[#5B2147]'
+                              : 'text-[#6B5560] hover:bg-[#FBF7F4] hover:text-[#2A1A24]'
+                          }`}
+                        >
+                          <ThumbsDown
+                            className="h-3.5 w-3.5"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        </button>
+                        {feedback && (
+                          <span
+                            role="status"
+                            className="ml-1.5 text-xs text-[#6B5560]"
+                          >
+                            Thanks, noted.
                           </span>
-                          <button
-                            type="button"
-                            aria-label="Accurate"
-                            aria-pressed={isUp}
-                            onClick={() => handleBulletRating(bullet, 'up')}
-                            className={`inline-flex h-7 w-7 items-center justify-center rounded-[8px] transition-colors duration-150 cursor-pointer ${
-                              isUp
-                                ? 'bg-[#F5EDF1] text-[#5B2147]'
-                                : 'text-[#6B5560] hover:bg-[#FBF7F4] hover:text-[#2A1A24]'
-                            }`}
-                          >
-                            <ThumbsUp
-                              className="h-3.5 w-3.5"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label="Not accurate"
-                            aria-pressed={isDown}
-                            onClick={() => handleBulletRating(bullet, 'down')}
-                            className={`inline-flex h-7 w-7 items-center justify-center rounded-[8px] transition-colors duration-150 cursor-pointer ${
-                              isDown
-                                ? 'bg-[#F5EDF1] text-[#5B2147]'
-                                : 'text-[#6B5560] hover:bg-[#FBF7F4] hover:text-[#2A1A24]'
-                            }`}
-                          >
-                            <ThumbsDown
-                              className="h-3.5 w-3.5"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                          </button>
-                          {feedback && (
-                            <span
-                              role="status"
-                              className="ml-1.5 text-xs text-[#6B5560]"
-                            >
-                              Thanks, noted.
-                            </span>
-                          )}
-                        </div>
-
-                        {isDown && (
-                          <div
-                            className="mt-2 flex flex-wrap items-center gap-1.5"
-                            role="group"
-                            aria-label="What was inaccurate about this bullet"
-                          >
-                            {BULLET_FEEDBACK_REASONS.map((reason) => {
-                              const selected = selectedReasons.includes(reason);
-                              return (
-                                <button
-                                  key={reason}
-                                  type="button"
-                                  aria-pressed={selected}
-                                  onClick={() =>
-                                    handleToggleFeedbackReason(bullet, reason)
-                                  }
-                                  className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer ${
-                                    selected
-                                      ? 'border-[#5B2147] bg-[#F5EDF1] text-[#5B2147]'
-                                      : 'border-[#D9CDD2] bg-white text-[#6B5560] hover:border-[#5B2147] hover:text-[#2A1A24]'
-                                  }`}
-                                >
-                                  {reason}
-                                </button>
-                              );
-                            })}
-                          </div>
                         )}
                       </div>
-                    );
-                  })()}
 
-                  {/* Suggestion Preview Requiring User Acceptance */}
-                  {pendingSuggestion && (
-                    <div className="mt-3 rounded-[10px] border border-[#5B2147]/25 bg-[#F5EDF1]/60 px-4 py-3.5">
-                      <p className="text-xs font-medium text-[#5B2147]">
-                        Suggested wording preview
-                      </p>
-                      <p className="mt-1.5 text-sm leading-relaxed text-[#2A1A24]">
-                        <MaskedText
-                          text={pendingSuggestion.bullet}
-                          hiddenNames={project.hiddenNames}
-                        />
-                      </p>
-                      <div className="mt-3 flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleAcceptSuggestion(bullet.id)}
-                          className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#5B2147] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#4A1A3A] cursor-pointer"
-                        >
-                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Accept wording</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDismissSuggestion(bullet.id)}
-                          className="inline-flex items-center gap-1 rounded-[10px] border border-[#EADFE3] bg-white px-3 py-1.5 text-xs font-medium text-[#6B5560] hover:text-[#2A1A24] cursor-pointer"
-                        >
-                          <X className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Dismiss</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {suggestionNotice && (
-                    <p className="mt-2.5 text-xs text-[#6B5560]" role="status">
-                      {suggestionNotice}
-                    </p>
-                  )}
-
-                  {/* Editable Bullet Field + Verb Picker from User's Own Answers */}
-                  <div className="mt-4 space-y-3">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                      <div className="sm:w-52 shrink-0">
-                        <label
-                          htmlFor={`verb-${bullet.id}`}
-                          className="block text-xs font-medium text-[#6B5560]"
-                        >
-                          Action verb
-                        </label>
-                        <select
-                          id={`verb-${bullet.id}`}
-                          value={bullet.verb}
-                          onChange={(e) => {
-                            const nextVerb = e.target.value;
-                            trackEvent('bullet_edited');
-                            updateBullet(bullet.id, {
-                              verb: nextVerb,
-                              text: nextVerb
-                                ? applyVerbToBulletText(
-                                    bullet.text,
-                                    nextVerb,
-                                    bullet.verb,
-                                  )
-                                : bullet.text,
-                            });
-                          }}
-                          className="mt-1.5 w-full rounded-[10px] border border-[#EADFE3] bg-white px-3 py-2 text-sm text-[#2A1A24] focus:border-[#5B2147]"
-                        >
-                          <option value="">Choose a verb…</option>
-                          {verbOptions.map((verb) => (
-                            <option key={verb} value={verb}>
-                              {verb}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <p className="text-xs text-[#6B5560] sm:pb-2">
-                        {verbOptions.length > 0
-                          ? 'Verbs taken from your answers.'
-                          : 'Edit the bullet directly below in your own words.'}
-                      </p>
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor={`bullet-text-${bullet.id}`}
-                        className="block text-xs font-medium text-[#6B5560]"
+                      <button
+                        type="button"
+                        aria-expanded={isSourcesOpen}
+                        onClick={() =>
+                          setExpandedSources((prev) => ({
+                            ...prev,
+                            [bullet.id]: !isSourcesOpen,
+                          }))
+                        }
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[#6B5560] transition-colors hover:text-[#2A1A24] whitespace-nowrap cursor-pointer"
                       >
-                        Bullet wording
-                      </label>
-                      <textarea
-                        id={`bullet-text-${bullet.id}`}
-                        rows={3}
-                        value={bullet.text}
-                        onFocus={() =>
-                          handleFieldFocus(`${bullet.id}:text`, bullet.text)
-                        }
-                        onBlur={(e) =>
-                          handleFieldBlur(`${bullet.id}:text`, e.target.value)
-                        }
-                        onChange={(e) => {
-                          const nextVal = e.target.value;
-                          updateBullet(bullet.id, {
-                            text: nextVal,
-                            verb: extractLeadingVerb(nextVal) || bullet.verb,
-                          });
-                        }}
-                        placeholder={meta.placeholder}
-                        className="mt-1.5 w-full rounded-[10px] border border-[#EADFE3] bg-white px-3.5 py-2.5 text-sm leading-relaxed text-[#2A1A24] placeholder:text-[#7A6A72] focus:border-[#5B2147]"
-                      />
+                        <span>
+                          {isSourcesOpen ? 'Hide sources' : 'Show sources'}
+                        </span>
+                        {isSourcesOpen ? (
+                          <ChevronUp
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <ChevronDown
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </button>
                     </div>
+
+                    {isDown && (
+                      <div
+                        className="mt-2 flex flex-wrap items-center gap-1.5"
+                        role="group"
+                        aria-label="What was inaccurate about this bullet"
+                      >
+                        {BULLET_FEEDBACK_REASONS.map((reason) => {
+                          const selected = selectedReasons.includes(reason);
+                          return (
+                            <button
+                              key={reason}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() =>
+                                handleToggleFeedbackReason(bullet, reason)
+                              }
+                              className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+                                selected
+                                  ? 'border-[#5B2147] bg-[#F5EDF1] text-[#5B2147]'
+                                  : 'border-[#D9CDD2] bg-white text-[#6B5560] hover:border-[#5B2147] hover:text-[#2A1A24]'
+                              }`}
+                            >
+                              {reason}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
-                  {/* From your answers — relevant answer excerpts underneath */}
-                  <div className="mt-4 border-t border-[#EADFE3] pt-3.5">
-                    <p className="text-xs font-medium text-[#6B5560]">
-                      From your answers
-                    </p>
-                    <div className="mt-2 space-y-2">
-                      {relevantSourceEntries.map((entry) => (
-                        <div
-                          key={entry.key}
-                          className="rounded-[8px] bg-[#FBF7F4] px-3 py-2 text-xs leading-relaxed text-[#6B5560]"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => scrollToStoryElement(entry.key)}
-                              className="font-medium text-[#5B2147] underline decoration-[#EADFE3] underline-offset-4 hover:decoration-[#5B2147] cursor-pointer"
+                  {/* Expanded Sources Area (and Fallback-only Verb Picker) */}
+                  {isSourcesOpen && (
+                    <div className="mt-3 space-y-3 border-t border-[#EADFE3] pt-3.5">
+                      {bullet.source === 'fallback' && (
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                          <div className="sm:w-52 shrink-0">
+                            <label
+                              htmlFor={`verb-${bullet.id}`}
+                              className="block text-xs font-medium text-[#6B5560]"
                             >
-                              {entry.label}
-                            </button>
-                            <StatusIndicator status={entry.status} />
+                              Action verb
+                            </label>
+                            <select
+                              id={`verb-${bullet.id}`}
+                              value={bullet.verb}
+                              onChange={(e) => {
+                                const nextVerb = e.target.value;
+                                const nextText = nextVerb
+                                  ? applyVerbToBulletText(
+                                      bullet.text,
+                                      nextVerb,
+                                      bullet.verb,
+                                    )
+                                  : bullet.text;
+                                trackEvent('bullet_edited');
+                                updateBullet(bullet.id, {
+                                  verb: nextVerb,
+                                  text: nextText,
+                                  userEdited: nextText.trim().length > 0,
+                                });
+                              }}
+                              className="mt-1.5 w-full rounded-[10px] border border-[#EADFE3] bg-white px-3 py-2 text-sm text-[#2A1A24] focus:border-[#5B2147]"
+                            >
+                              <option value="">Choose a verb…</option>
+                              {verbOptions.map((verb) => (
+                                <option key={verb} value={verb}>
+                                  {verb}
+                                </option>
+                              ))}
+                            </select>
                           </div>
-                          {entry.status !== 'missing' && entry.text ? (
-                            <p className="mt-1 text-[#2A1A24]/90">
-                              <MaskedText
-                                text={entry.text}
-                                hiddenNames={project.hiddenNames}
-                              />
-                            </p>
-                          ) : (
-                            <p className="mt-1 text-[#6B5560]">
-                              Missing.{' '}
-                              {entry.defIndex >= 0 && (
+                          <p className="text-xs text-[#6B5560] sm:pb-2">
+                            {verbOptions.length > 0
+                              ? 'Verbs taken from your answers.'
+                              : 'Click the bullet above to write it in your own words.'}
+                          </p>
+                        </div>
+                      )}
+
+                      <div>
+                        <p className="text-xs font-medium text-[#6B5560]">
+                          From your answers
+                        </p>
+                        <div className="mt-2 space-y-2">
+                          {relevantSourceEntries.map((entry) => (
+                            <div
+                              key={entry.key}
+                              className="rounded-[8px] bg-[#FBF7F4] px-3 py-2 text-xs leading-relaxed text-[#6B5560]"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    onAnswerMissingElement(entry.defIndex)
+                                    scrollToStoryElement(entry.key)
                                   }
-                                  className="font-medium text-[#5B2147] underline underline-offset-4 hover:text-[#4A1A3A] cursor-pointer"
+                                  className="font-medium text-[#5B2147] underline decoration-[#EADFE3] underline-offset-4 hover:decoration-[#5B2147] cursor-pointer"
                                 >
-                                  Answer this question
+                                  {entry.label}
                                 </button>
+                                <StatusIndicator status={entry.status} />
+                              </div>
+                              {entry.status !== 'missing' && entry.text ? (
+                                <p className="mt-1 text-[#2A1A24]/90">
+                                  <MaskedText
+                                    text={entry.text}
+                                    hiddenNames={project.hiddenNames}
+                                  />
+                                </p>
+                              ) : (
+                                <p className="mt-1 text-[#6B5560]">
+                                  Missing.{' '}
+                                  {entry.defIndex >= 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onAnswerMissingElement(entry.defIndex)
+                                      }
+                                      className="font-medium text-[#5B2147] underline underline-offset-4 hover:text-[#4A1A3A] cursor-pointer"
+                                    >
+                                      Answer this question
+                                    </button>
+                                  )}
+                                </p>
                               )}
-                            </p>
-                          )}
+                            </div>
+                          ))}
                         </div>
-                      ))}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </article>
               );
             })}
@@ -1338,12 +1532,18 @@ export function ReviewScreen({
               >
                 {copied ? (
                   <>
-                    <Check className="h-4 w-4 text-[#5B2147]" aria-hidden="true" />
+                    <Check
+                      className="h-4 w-4 text-[#5B2147]"
+                      aria-hidden="true"
+                    />
                     <span>Copied</span>
                   </>
                 ) : (
                   <>
-                    <Copy className="h-4 w-4 text-[#6B5560]" aria-hidden="true" />
+                    <Copy
+                      className="h-4 w-4 text-[#6B5560]"
+                      aria-hidden="true"
+                    />
                     <span>Copy bullets</span>
                   </>
                 )}

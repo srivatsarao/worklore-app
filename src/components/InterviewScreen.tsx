@@ -21,6 +21,7 @@ import {
 import {
   applyHiddenNamesPlainText,
   countWords,
+  dedupeElementAnswers,
   ELEMENT_DEFINITIONS,
   ELEMENT_MAP,
   evaluateElementStatus,
@@ -123,6 +124,7 @@ export function InterviewScreen({
   const programmaticScrollUntilRef = useRef<number>(0);
   const scrollRafRef = useRef<number | null>(null);
   const lastListHeightRef = useRef<number>(0);
+  const submittingRef = useRef<boolean>(false);
 
   const currentDef =
     ELEMENT_DEFINITIONS[project.currentElementIndex] ?? ELEMENT_DEFINITIONS[0];
@@ -921,7 +923,8 @@ export function InterviewScreen({
 
   const submitAnswer = async (rawText: string) => {
     const trimmed = rawText.trim();
-    if (!trimmed || isCompletedAll || isThinking) return;
+    if (!trimmed || isCompletedAll || isThinking || submittingRef.current) return;
+    submittingRef.current = true;
 
     const activeIndex = project.currentElementIndex;
     const def = ELEMENT_DEFINITIONS[activeIndex];
@@ -934,7 +937,7 @@ export function InterviewScreen({
         : prevEl.answerText.trim()
           ? [prevEl.answerText.trim()]
           : [];
-    const nextAnswers = [...existingAnswers, maskedAnswer];
+    const nextAnswers = dedupeElementAnswers([...existingAnswers, maskedAnswer]);
     const combinedText = mergeElementAnswers(nextAnswers);
 
     const isEstimateFlagged =
@@ -980,6 +983,7 @@ export function InterviewScreen({
         isEstimateFlagged,
       );
     } finally {
+      submittingRef.current = false;
       setIsThinking(false);
     }
   };
@@ -1480,7 +1484,7 @@ export function InterviewScreen({
                 );
               })}
 
-              {/* AI Thinking Loader — Pen-stroke squiggle bubble in Plum #5B2147 */}
+              {/* AI Thinking Placeholder — matches interviewer message position & typography */}
               {isThinking && (
                 <div
                   role="status"
@@ -1488,30 +1492,25 @@ export function InterviewScreen({
                   className="flex flex-col items-start animate-message-fade"
                 >
                   <span className="sr-only">Worklore is thinking</span>
-                  <div className="inline-flex items-center gap-3 rounded-[18px] border border-[#EADFE3] bg-[#FBF8F3] px-4 py-3">
-                    <svg
-                      width="36"
-                      height="16"
-                      viewBox="0 0 36 16"
-                      fill="none"
-                      aria-hidden="true"
-                      className="shrink-0 overflow-visible"
-                    >
-                      <path
-                        d="M2 10.5 C6 3, 10 3, 13.5 9.5 C16.5 14.5, 20.5 14, 24 7.5 C27 2.5, 31 4, 34 9.5"
-                        stroke="#5B2147"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        pathLength={1}
-                        className="animate-squiggle-draw"
-                      />
-                    </svg>
-                    <span className="text-[15px] leading-snug text-[#6B5560]">
-                      {thinkingSlow
-                        ? 'Taking a moment…'
-                        : 'Thinking about your answer…'}
-                    </span>
+                  <div
+                    aria-hidden="true"
+                    className="max-w-[94%] sm:max-w-[88%]"
+                  >
+                    <p className="mb-2 text-xs font-medium tracking-wide text-[#6B5560]">
+                      {currentDef.label}
+                    </p>
+                    <p className="min-h-[1.45em] font-display text-[22px] leading-[1.45] text-[#8A7480]">
+                      <span>
+                        {thinkingSlow ? 'Taking a moment' : 'Thinking'}
+                      </span>
+                      <span className="motion-reduce:hidden">
+                        <span className="animate-thinking-dot-1">.</span>
+                        <span className="animate-thinking-dot-2">.</span>
+                        <span className="animate-thinking-dot-3">.</span>
+                      </span>
+                      <span className="hidden motion-reduce:inline">…</span>
+                      <span className="animate-cursor-blink ml-[2px] inline-block h-[1em] w-[2px] align-[-0.14em] bg-[#5B2147]" />
+                    </p>
                   </div>
                 </div>
               )}

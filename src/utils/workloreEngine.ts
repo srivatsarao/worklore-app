@@ -85,25 +85,22 @@ export const BULLET_META: Record<
   { title: string; subtitle: string; sourceKeys: ElementKey[]; placeholder: string }
 > = {
   result: {
-    title: 'Result bullet',
+    title: 'Result',
     subtitle: 'What you did + Result',
     sourceKeys: ['actions', 'result'],
-    placeholder:
-      'e.g. Built a status page and SMS updates, cutting weekly tickets from about 150 to about 40.',
+    placeholder: 'Write this bullet using the answers below',
   },
   decision: {
-    title: 'Decision bullet',
+    title: 'Decision',
     subtitle: 'Decisions and why',
     sourceKeys: ['decisions'],
-    placeholder:
-      'e.g. Chose read-only milestones over core system changes to ship within 6 weeks.',
+    placeholder: 'Write this bullet using the answers below',
   },
   ownership: {
-    title: 'Ownership bullet',
+    title: 'Ownership',
     subtitle: 'Your role + What you did',
     sourceKeys: ['role', 'actions'],
-    placeholder:
-      'e.g. Owned the API integration and status page end to end alongside the support lead.',
+    placeholder: 'Write this bullet using the answers below',
   },
 };
 
@@ -162,50 +159,188 @@ export function bulletHasApproximateNumber(
   return Boolean(hasEstimateFlag) || hasEstimateWording(text);
 }
 
+export function bulletUsesNumberFromApproximateAnswer(
+  bulletText: string,
+  elements: Record<ElementKey, StoryElementState>,
+  hiddenNames: HiddenNameRule[],
+): boolean {
+  const cleaned = bulletText.trim();
+  if (!cleaned) return false;
+  const bulletNums = extractNormalizedNumbers(cleaned);
+  if (bulletNums.length === 0) return false;
+  if (hasEstimateWording(cleaned)) return true;
+
+  for (const def of ELEMENT_DEFINITIONS) {
+    const el = elements[def.key];
+    const combined = applyHiddenNamesPlainText(
+      getCombinedElementAnswer(el),
+      hiddenNames,
+    );
+    if (!combined) continue;
+    const isApproxElement =
+      el.isEstimateFlagged ||
+      normalizeStatus(el.status) === 'rough' ||
+      hasEstimateWording(combined);
+    if (!isApproxElement) continue;
+    const elNums = new Set(extractNormalizedNumbers(combined));
+    if (bulletNums.some((n) => elNums.has(n))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function normalizeSentenceKey(sentence: string): string {
+  return sentence
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function splitIntoSentences(text: string): string[] {
+  const cleaned = text.trim();
+  if (!cleaned) return [];
+  const rawParts = cleaned
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return rawParts.length > 0 ? rawParts : [cleaned];
+}
+
+function levenshteinDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = new Array<number>(n + 1);
+  let curr = new Array<number>(n + 1);
+  for (let j = 0; j <= n; j += 1) prev[j] = j;
+  for (let i = 1; i <= m; i += 1) {
+    curr[0] = i;
+    for (let j = 1; j <= n; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+  }
+  return prev[n];
+}
+
+function areNearExactSentences(a: string, b: string): boolean {
+  const na = normalizeSentenceKey(a);
+  const nb = normalizeSentenceKey(b);
+  if (!na || !nb) return true;
+  if (na === nb) return true;
+
+  // Never treat two sentences with different numbers as duplicates
+  const numsA = extractNormalizedNumbers(na);
+  const numsB = extractNormalizedNumbers(nb);
+  if (numsA.join(',') !== numsB.join(',')) {
+    return false;
+  }
+
+  const tokensA = na.split(' ').filter(Boolean);
+  const tokensB = nb.split(' ').filter(Boolean);
+  if (Math.min(tokensA.length, tokensB.length) >= 4) {
+    const setA = new Set(tokensA);
+    const setB = new Set(tokensB);
+    let intersection = 0;
+    for (const token of setA) {
+      if (setB.has(token)) intersection += 1;
+    }
+    const dice = (2 * intersection) / (setA.size + setB.size);
+    if (dice >= 0.88) return true;
+  }
+
+  const maxLen = Math.max(na.length, nb.length);
+  if (maxLen >= 12 && Math.abs(na.length - nb.length) <= Math.ceil(maxLen * 0.15)) {
+    const dist = levenshteinDistance(na, nb);
+    if (dist / maxLen <= 0.12) return true;
+  }
+
+  return false;
+}
+
+export function dedupeElementAnswers(answers: string[]): string[] {
+  const seenSentences: string[] = [];
+  const cleanedChunks: string[] = [];
+
+  for (const rawAnswer of answers) {
+    const trimmed = rawAnswer.trim();
+    if (!trimmed) continue;
+    const sentences = splitIntoSentences(trimmed);
+    const keptInChunk: string[] = [];
+    for (const sentence of sentences) {
+      const isDuplicate = seenSentences.some((prev) =>
+        areNearExactSentences(prev, sentence),
+      );
+      if (!isDuplicate) {
+        seenSentences.push(sentence);
+        keptInChunk.push(sentence);
+      }
+    }
+    if (keptInChunk.length > 0) {
+      cleanedChunks.push(keptInChunk.join(' '));
+    }
+  }
+
+  return cleanedChunks;
+}
+
 export function mergeElementAnswers(answers: string[]): string {
-  return answers
-    .map((a) => a.trim())
-    .filter((a) => a.length > 0)
-    .join(' ');
+  return dedupeElementAnswers(answers).join(' ');
 }
 
 export function getCombinedElementAnswer(element: StoryElementState): string {
   if (Array.isArray(element.answers) && element.answers.length > 0) {
     return mergeElementAnswers(element.answers);
   }
-  return element.answerText.trim();
+  const raw = element.answerText.trim();
+  return raw ? mergeElementAnswers([raw]) : '';
 }
 
 export function getPreferredResultAnswer(element: StoryElementState): string {
-  const list =
+  const rawList =
     Array.isArray(element.answers) && element.answers.length > 0
-      ? element.answers.map((a) => a.trim()).filter(Boolean)
+      ? dedupeElementAnswers(element.answers)
       : element.answerText.trim()
-        ? [element.answerText.trim()]
+        ? dedupeElementAnswers([element.answerText.trim()])
         : [];
 
-  if (list.length === 0) return '';
-  if (list.length === 1) return list[0];
+  if (rawList.length === 0) return '';
 
-  // Prefer the latest answer with both a number and before/after wording
-  for (let i = list.length - 1; i >= 0; i -= 1) {
-    if (hasNumber(list[i]) && hasBeforeAfterWording(list[i])) {
-      return list[i];
+  // Evaluate individual answers first, and if only 1 multi-sentence answer exists,
+  // also evaluate individual sentences so an earlier vague sentence never wins over a specific one.
+  const candidates: string[] =
+    rawList.length > 1
+      ? rawList
+      : splitIntoSentences(rawList[0]);
+
+  if (candidates.length === 1) return candidates[0];
+
+  // 1. Prefer the latest answer/sentence with both a number and before/after wording
+  for (let i = candidates.length - 1; i >= 0; i -= 1) {
+    if (hasNumber(candidates[i]) && hasBeforeAfterWording(candidates[i])) {
+      return candidates[i];
     }
   }
-  // Next prefer the latest answer containing any number
-  for (let i = list.length - 1; i >= 0; i -= 1) {
-    if (hasNumber(list[i])) {
-      return list[i];
+  // 2. Next prefer the latest answer/sentence containing any number
+  for (let i = candidates.length - 1; i >= 0; i -= 1) {
+    if (hasNumber(candidates[i])) {
+      return candidates[i];
     }
   }
-  // Next prefer the latest answer containing before/after wording
-  for (let i = list.length - 1; i >= 0; i -= 1) {
-    if (hasBeforeAfterWording(list[i])) {
-      return list[i];
+  // 3. Next prefer the latest answer/sentence containing before/after wording
+  for (let i = candidates.length - 1; i >= 0; i -= 1) {
+    if (hasBeforeAfterWording(candidates[i])) {
+      return candidates[i];
     }
   }
-  return mergeElementAnswers(list);
+  return mergeElementAnswers(rawList);
 }
 
 export function evaluateElementStatus(
@@ -314,6 +449,7 @@ export function createBlankBullets(): ResumeBullet[] {
     result: '',
     isActive: true,
     source: 'fallback',
+    userEdited: false,
     hasEstimate: false,
     acceptedBullet: null,
     acceptedSources: undefined,
@@ -363,6 +499,7 @@ export function normalizeBullet(
     result: typeof raw.result === 'string' ? raw.result : '',
     isActive: typeof raw.isActive === 'boolean' ? raw.isActive : true,
     source: raw.source === 'ai' ? 'ai' : 'fallback',
+    userEdited: Boolean(raw.userEdited),
     hasEstimate: bulletHasApproximateNumber(text, Boolean(raw.hasEstimate)),
     acceptedBullet: raw.acceptedBullet ?? null,
     acceptedSources: Array.isArray(raw.acceptedSources)
@@ -465,7 +602,7 @@ export function sanitizeProjectForStorage(
         : el.answerText.trim()
           ? [el.answerText.trim()]
           : [];
-    const maskedAnswers = rawAnswers.map((a) => mask(a));
+    const maskedAnswers = dedupeElementAnswers(rawAnswers.map((a) => mask(a)));
     const maskedCombined =
       maskedAnswers.length > 0
         ? mergeElementAnswers(maskedAnswers)
@@ -519,12 +656,13 @@ export function loadProject(): WorkloreProject {
         | (Partial<StoryElementState> & { status?: string })
         | undefined;
       if (saved) {
-        const answers =
+        const rawAnswers =
           Array.isArray(saved.answers) && saved.answers.length > 0
             ? saved.answers.filter((a): a is string => typeof a === 'string')
             : typeof saved.answerText === 'string' && saved.answerText.trim()
               ? [saved.answerText.trim()]
               : [];
+        const answers = dedupeElementAnswers(rawAnswers);
         const answerText =
           answers.length > 0
             ? mergeElementAnswers(answers)
@@ -925,20 +1063,41 @@ export function applyVerbToBulletText(
   return `${verb} ${loweredStart}`;
 }
 
+export function isWeakBulletAnswer(text: string): boolean {
+  const cleaned = text.trim().replace(/[.!?]+$/, '').trim();
+  if (!cleaned) return true;
+  if (countWords(cleaned) < 8) return true;
+
+  // Reject vague filler phrases that lack any concrete numbers or specifics
+  if (!hasNumber(cleaned)) {
+    const vaguePatterns = [
+      /^(?:tickets|things|it|everything|results?|performance|metrics?|numbers?|support|calls)\s+(?:went|got|were|was|improved|dropped|increased)\s+(?:down|up|better|well|good|great|faster|a lot|significantly|much|way better)/i,
+      /^(?:built|made|did|worked on|helped with|handled|managed)\s+(?:it|that|this|the backend|the frontend|everything|a lot|stuff|things)(?:\s+(?:for the team|pretty well|very well|a lot|quickly))?$/i,
+      /^(?:it was|things were|everything was)\s+(?:a big success|really good|much better|great|fine|better)/i,
+    ];
+    if (vaguePatterns.some((pattern) => pattern.test(cleaned))) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 function makeCleanStarter(rawText: string, rules: HiddenNameRule[]): string {
   const masked = applyHiddenNamesPlainText(rawText, rules).trim();
-  if (!masked) return '';
+  if (!masked || isWeakBulletAnswer(masked)) return '';
   const firstSentence = extractFirstSentence(masked);
   const stripped = stripLeadingFirstPerson(firstSentence);
-  if (!stripped) return '';
+  if (!stripped || isWeakBulletAnswer(stripped)) return '';
   const normalized = capitalizeFirst(stripped).replace(/\s+I(?:\s|['’])/g, ' ');
-  return normalized.endsWith('.') ? normalized : `${normalized}.`;
+  const finalStarter = normalized.endsWith('.') ? normalized : `${normalized}.`;
+  return isWeakBulletAnswer(finalStarter) ? '' : finalStarter;
 }
 
 /**
  * Clean fallback bullets when AI is unavailable or a guardrail rejects an AI bullet.
- * Never stitches raw sentences together, never defaults to "Led", and leaves missing
- * parts out.
+ * Never prefills with answers under 8 words or vague phrases, never stitches raw
+ * sentences together, never defaults to "Led", and leaves missing parts out.
  */
 export function buildFallbackBulletForType(
   type: BulletType,
@@ -967,17 +1126,31 @@ export function buildFallbackBulletForType(
   let hasEstimate = false;
 
   if (type === 'result') {
-    // Prefer a clean starter from Result if specific, else from What you did — never stitch raw sentences
-    if (resultText && !actionsText) {
+    const resultIsSpecific =
+      Boolean(resultText) &&
+      hasResultMetricOrBeforeAfter(resultText) &&
+      !isWeakBulletAnswer(resultText);
+
+    if (resultIsSpecific && !actionsText) {
       starter = makeCleanStarter(resultText, hiddenNames);
       sources = ['result'];
-    } else if (actionsText) {
+    } else if (actionsText && !isWeakBulletAnswer(actionsText)) {
       starter = makeCleanStarter(actionsText, hiddenNames);
       sources = resultText ? ['actions', 'result'] : ['actions'];
+    } else if (resultIsSpecific) {
+      starter = makeCleanStarter(resultText, hiddenNames);
+      sources = ['result'];
+    } else {
+      starter = '';
+      sources = [
+        ...(actionsText ? (['actions'] as ElementKey[]) : []),
+        ...(resultText ? (['result'] as ElementKey[]) : []),
+      ];
     }
     hasEstimate = bulletHasApproximateNumber(
       starter,
-      elements.result.status === 'rough',
+      elements.result.status === 'rough' ||
+        bulletUsesNumberFromApproximateAnswer(starter, elements, hiddenNames),
     );
   } else if (type === 'decision') {
     if (decisionsText) {
@@ -1001,6 +1174,7 @@ export function buildFallbackBulletForType(
     result: '',
     isActive: true,
     source: 'fallback',
+    userEdited: false,
     hasEstimate,
     acceptedBullet: null,
     acceptedSources: sources,

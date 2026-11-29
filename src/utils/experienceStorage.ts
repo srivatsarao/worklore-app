@@ -9,6 +9,7 @@ import {
   createBlankBullets,
   createInitialElements,
   createOpeningMessages,
+  dedupeElementAnswers,
   ELEMENT_DEFINITIONS,
   getCombinedElementAnswer,
   getStorySummaryStats,
@@ -179,12 +180,13 @@ export function recordToWorkloreProject(
   const baseElements = createInitialElements();
   for (const def of ELEMENT_DEFINITIONS) {
     const savedState = record.elements_state?.[def.key];
-    const savedAnswers =
+    const rawSavedAnswers =
       Array.isArray(savedState?.answers) && savedState.answers.length > 0
         ? savedState.answers.filter((a): a is string => typeof a === 'string')
         : (savedState?.answerText ?? record.answers?.[def.key] ?? '').trim()
           ? [(savedState?.answerText ?? record.answers?.[def.key] ?? '').trim()]
           : [];
+    const savedAnswers = dedupeElementAnswers(rawSavedAnswers);
     const answerText =
       savedAnswers.length > 0
         ? mergeElementAnswers(savedAnswers)

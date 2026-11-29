@@ -98,6 +98,7 @@ export interface ResumeBullet {
   result: string;
   isActive: boolean;
   source: 'ai' | 'fallback';
+  userEdited?: boolean;
   hasEstimate: boolean;
   acceptedBullet?: string | null;
   acceptedSources?: string[];

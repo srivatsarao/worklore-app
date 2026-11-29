@@ -1,4 +1,6 @@
 import {
+  BULLET_THINKING_CONFIG,
+  bulletUsesApproximateAnswerNumber,
   GEMINI_MODEL,
   GENERATE_BULLETS_RESPONSE_SCHEMA,
   GENERATE_BULLETS_SYSTEM_INSTRUCTION,
@@ -17,6 +19,7 @@ import {
 interface GenerateBulletsRequestBody {
   projectTitle?: string;
   roleAtTime?: string;
+  hiddenNameLabels?: string[];
   answers?: {
     goal?: string;
     problem?: string;
@@ -61,6 +64,12 @@ export default async function handler(
   }
 
   const { answers, statuses } = body;
+  const hiddenNameLabels = Array.isArray(body.hiddenNameLabels)
+    ? body.hiddenNameLabels
+        .filter((l): l is string => typeof l === 'string' && l.trim().length > 0)
+        .map((l) => l.trim().slice(0, MAX_LABEL_CHARS))
+        .slice(0, 6)
+    : [];
 
   if (
     exceedsMaxChars(body.projectTitle, MAX_LABEL_CHARS) ||
@@ -95,6 +104,9 @@ export default async function handler(
   const prompt = [
     body.projectTitle?.trim() ? `Project title: ${body.projectTitle.trim()}` : '',
     body.roleAtTime?.trim() ? `User's role title: ${body.roleAtTime.trim()}` : '',
+    hiddenNameLabels.length > 0
+      ? `Hidden-name client/organization label(s) to use for "for whom" where helpful: ${hiddenNameLabels.join(', ')}`
+      : '',
     '',
     'Merged user answers by element (use ONLY facts, numbers, tools, and domain context from these):',
     formatEntry('goal', 'goal'),
@@ -104,11 +116,11 @@ export default async function handler(
     formatEntry('what_you_did', 'what_you_did'),
     formatEntry('result', 'result'),
     '',
-    'Write exactly 3 bullets in this exact order:',
-    '1. type "result": from what_you_did + result (action verb + what was built or done + result; include brief domain context like industry if in the answers; if result is missing, end after what was done).',
-    '2. type "decision": from decisions (action verb + the choice made + why; if decisions is missing, return empty text "").',
-    '3. type "ownership": from role + what_you_did (action verb + what they owned + scope or context; if role is missing, return empty text "").',
-    'Never fill a missing gap. Prefer specific numbers or before-and-after wording from result.',
+    'Write exactly 3 bullets in this exact order (each ONE sentence, no semicolons, under 30 words):',
+    '1. type "result": from what_you_did + result (past-tense action verb + outcome-level deliverable described by its purpose for users + hidden-name label for whom if present + specific result linked with a cause word like "reducing", "cutting", "increasing", or "so that"; if result is missing, end after what was delivered).',
+    '2. type "decision": from decisions (past-tense action verb + the choice made + why it mattered for users or delivery; if decisions is missing, return empty text "").',
+    '3. type "ownership": from role + what_you_did (past-tense action verb + what they owned in outcome-level terms + scope or collaborators; if role is missing, return empty text "").',
+    'Never fill a missing gap. Prefer specific numbers or before-and-after wording from result. Set has_estimate true whenever any number in the bullet comes from an answer containing "about", "around", "roughly", "approximately", or "~".',
   ]
     .filter((line) => line !== undefined)
     .join('\n');
@@ -122,8 +134,10 @@ export default async function handler(
           systemInstruction: GENERATE_BULLETS_SYSTEM_INSTRUCTION,
           responseMimeType: 'application/json',
           responseSchema: GENERATE_BULLETS_RESPONSE_SCHEMA,
+          thinkingConfig: BULLET_THINKING_CONFIG,
         },
       }),
+      11500,
     );
 
     const rawText = (response.text ?? '').trim();
@@ -150,13 +164,18 @@ export default async function handler(
       const matched =
         parsed.bullets?.find((b) => b && b.type === type) ??
         parsed.bullets?.[idx];
-      const text =
+      const rawBulletText =
         matched && typeof matched.text === 'string' ? matched.text.trim() : '';
+      const hadEstimateTag = /\(estimate\)\s*$/i.test(rawBulletText);
+      const text = rawBulletText.replace(/\s*\(estimate\)\s*$/i, '').trim();
       const sources =
         matched && Array.isArray(matched.sources)
           ? matched.sources.filter((s): s is string => typeof s === 'string')
           : [];
-      const hasEstimate = Boolean(matched?.has_estimate);
+      const hasEstimate =
+        Boolean(matched?.has_estimate) ||
+        hadEstimateTag ||
+        bulletUsesApproximateAnswerNumber(text, answers, statuses);
       return {
         type,
         text,

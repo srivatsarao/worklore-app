@@ -1,7 +1,10 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 export const GEMINI_MODEL = 'gemini-4-hydrogen';
 export const GEMINI_TIMEOUT_MS = 7500;
+export const BULLET_THINKING_CONFIG = {
+  thinkingLevel: ThinkingLevel.LOW,
+};
 
 export function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -54,9 +57,62 @@ Keep questions under 35 words.
 
 Reply only in this JSON format: { "status": "covered" | "rough" | "missing", "detail_recovered": true | false, "follow_up": "question text or null", "move_on": true | false, "reason": "one short sentence on why" }`;
 
-export const SUGGEST_BULLET_SYSTEM_INSTRUCTION = `Tidy this resume bullet using only facts, numbers, tools and claims that appear in the user's answers. Start with a past-tense action verb, no 'I', no first person. Fix grammar and shorten under 30 words. Never add or round a number. Never upgrade the user's role: do not use 'led', 'managed', 'headed', 'directed', 'spearheaded' or 'oversaw' unless that word or a clear equivalent appears in the user's answers. If the result is missing, leave it out. Reply as JSON: { "bullet": "...", "sources": ["what_you_did", "decisions", "result"] }`;
+const SHARED_BULLET_STYLE_RULES = `Style and structure rules for every bullet:
+- Each bullet MUST be ONE single sentence with NO semicolons.
+- Structure: past-tense action verb + what was delivered (described by its purpose for users, not its technical parts) + for whom (use the hidden-name replacement label, e.g. "for a retail bank", if the project has one) + the result, linked with a cause word such as "reducing", "cutting", "increasing", or "so that".
+- Prefer outcome-level nouns (e.g. "a self-serve status page and SMS updates") over component lists (e.g. "an API, status page, and SMS messages").
+- Keep each bullet under 30 words.
+- Start with a past-tense action verb, no "I", no first person. Prefer verbs the user used (e.g. built, owned, chose, mapped, shipped).
+- Use ONLY facts, numbers, tools, and claims that appear in the user's answers. Never invent, add, or round a number.
+- Never upgrade the user's role: do NOT use "led", "managed", "headed", "directed", "spearheaded", or "oversaw" unless that word or a clear equivalent appears in the user's answers.
+- If the result is missing, end the bullet cleanly after what was done (never invent an outcome).
+- Always set has_estimate to true when ANY number in the bullet comes from an answer containing "about", "around", "roughly", "approximately", or "~". Do not append literal "(estimate)" to the bullet text itself — the app renders the "(estimate)" tag from has_estimate.
+- Target style example (STYLE ONLY — never copy this example's facts, numbers, or domain into other projects): "Built a self-serve loan application status page and SMS updates for a retail bank, reducing status tickets from about 150 to about 40 a week within 2 months." (with has_estimate: true).`;
 
-export const GENERATE_BULLETS_SYSTEM_INSTRUCTION = `Write three resume bullets from the user's own answers only. Use resume style: start with a past-tense action verb, no 'I', no first person. Use only facts, numbers, tools and claims that appear in the answers. Never add or round a number. Never upgrade the user's role: do not use 'led', 'managed', 'headed', 'directed', 'spearheaded' or 'oversaw' unless that word or a clear equivalent appears in the user's answers. Prefer verbs the user used (built, owned, chose, mapped, shipped). Keep each bullet under 30 words. If the result is missing, end the bullet after what was done. Mark has_estimate true if any number is approximate ('about', 'around', 'roughly', '~').`;
+export const SUGGEST_BULLET_SYSTEM_INSTRUCTION = `Rewrite one resume bullet from the user's own project answers only.
+
+${SHARED_BULLET_STYLE_RULES}
+
+Reply only as JSON: { "bullet": "...", "sources": ["what_you_did", "decisions", "result"], "has_estimate": true | false }`;
+
+export const GENERATE_BULLETS_SYSTEM_INSTRUCTION = `Write three resume bullets from the user's own project answers only.
+
+${SHARED_BULLET_STYLE_RULES}
+
+For the "result" bullet, use the most specific result detail (numbers or before-and-after), never an earlier vague answer. If a bullet's primary element is missing (e.g. decisions is missing for "decision", or role is missing for "ownership"), return an empty string "" for that bullet's text.`;
+
+export function bulletUsesApproximateAnswerNumber(
+  bulletText: string,
+  answers: Record<string, string | undefined>,
+  statuses?: Record<string, string | undefined>,
+): boolean {
+  const cleaned = bulletText.trim();
+  if (!cleaned) return false;
+  const extractNums = (text: string): string[] => {
+    const normalized = text.replace(/(?<=\d),(?=\d{3}\b)/g, '');
+    return normalized.match(/\d+(?:\.\d+)?/g) ?? [];
+  };
+  const approxRegex = /(?:~|\b(?:about|around|roughly|approx|approximately)\b)/i;
+
+  const bulletNums = extractNums(cleaned);
+  if (bulletNums.length === 0) return false;
+  if (approxRegex.test(cleaned)) return true;
+
+  for (const [key, ans] of Object.entries(answers)) {
+    const text = (ans ?? '').trim();
+    if (!text) continue;
+    const isApproxAnswer =
+      approxRegex.test(text) ||
+      statuses?.[key] === 'rough' ||
+      statuses?.[key] === 'estimate';
+    if (!isApproxAnswer) continue;
+    const ansNums = new Set(extractNums(text));
+    if (bulletNums.some((n) => ansNums.has(n))) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export const INTERVIEW_RESPONSE_SCHEMA = {
   type: Type.OBJECT,
@@ -92,15 +148,21 @@ export const SUGGEST_BULLET_RESPONSE_SCHEMA = {
   properties: {
     bullet: {
       type: Type.STRING,
-      description: 'Single tidied resume bullet using only facts and numbers from user answers.',
+      description:
+        'Single rewritten resume bullet under 30 words, one sentence, no semicolons, using only facts and numbers from user answers.',
     },
     sources: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
       description: 'Array of source keys used, e.g. what_you_did, decisions, result.',
     },
+    has_estimate: {
+      type: Type.BOOLEAN,
+      description:
+        'True if any number in the bullet comes from an answer containing about, around, roughly, approximately, or ~.',
+    },
   },
-  required: ['bullet', 'sources'],
+  required: ['bullet', 'sources', 'has_estimate'],
 };
 
 export const GENERATE_BULLETS_RESPONSE_SCHEMA = {
@@ -118,7 +180,7 @@ export const GENERATE_BULLETS_RESPONSE_SCHEMA = {
           text: {
             type: Type.STRING,
             description:
-              'Concise resume bullet under 30 words starting with a past-tense action verb, or empty string if the required element is missing.',
+              'One-sentence resume bullet under 30 words with no semicolons, starting with a past-tense action verb, or empty string if the required element is missing.',
           },
           sources: {
             type: Type.ARRAY,
@@ -128,7 +190,7 @@ export const GENERATE_BULLETS_RESPONSE_SCHEMA = {
           has_estimate: {
             type: Type.BOOLEAN,
             description:
-              'True only if the bullet contains an approximate number (about, around, roughly, ~).',
+              'True when any number in the bullet comes from an answer containing about, around, roughly, approximately, or ~.',
           },
         },
         required: ['type', 'text', 'sources', 'has_estimate'],
