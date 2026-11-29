@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { User } from '@supabase/supabase-js';
+import { Check, X } from 'lucide-react';
 import { AuthModal } from './components/AuthModal';
 import { ExperiencesScreen } from './components/ExperiencesScreen';
 import { Footer } from './components/Footer';
@@ -66,8 +67,7 @@ export default function App() {
   const [experiencesError, setExperiencesError] = useState<string | null>(null);
 
   const [isSavingProject, setIsSavingProject] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [justSavedTitle, setJustSavedTitle] = useState<string | null>(null);
+  const [saveToast, setSaveToast] = useState<'success' | 'error' | null>(null);
   const [analyticsToast, setAnalyticsToast] = useState<string | null>(() =>
     consumeInternalAnalyticsToast(),
   );
@@ -77,6 +77,12 @@ export default function App() {
     const timer = window.setTimeout(() => setAnalyticsToast(null), 4000);
     return () => window.clearTimeout(timer);
   }, [analyticsToast]);
+
+  useEffect(() => {
+    if (saveToast !== 'success') return;
+    const timer = window.setTimeout(() => setSaveToast(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [saveToast]);
 
   useEffect(() => {
     saveProject(project);
@@ -109,7 +115,7 @@ export default function App() {
     async (userId: string, navigateToExperiences: boolean) => {
       const current = projectRef.current;
       setIsSavingProject(true);
-      setSaveError(null);
+      setSaveToast(null);
       try {
         const saved = await saveExperienceToCloud(userId, current);
         trackEvent('project_saved');
@@ -118,15 +124,13 @@ export default function App() {
           cloudId: saved.id,
           screen: navigateToExperiences ? 'experiences' : prev.screen,
         }));
+        setSaveToast('success');
         if (navigateToExperiences) {
-          setJustSavedTitle(saved.project_name);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
         await refreshExperiences(userId);
-      } catch (err) {
-        setSaveError(
-          err instanceof Error ? err.message : 'Could not save this project.',
-        );
+      } catch {
+        setSaveToast('error');
       } finally {
         setIsSavingProject(false);
       }
@@ -325,14 +329,13 @@ export default function App() {
 
   const handleRebuildAnother = () => {
     clearProjectStorage();
-    setJustSavedTitle(null);
     setProject({ ...createEmptyProject(), screen: 'start' });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSaveThisProject = async () => {
     trackEvent('save_clicked', { signed_in: Boolean(user) });
-    setSaveError(null);
+    setSaveToast(null);
     if (!user) {
       window.localStorage.setItem(PENDING_SAVE_STORAGE_KEY, '1');
       setAuthReason('save_project');
@@ -349,7 +352,6 @@ export default function App() {
       return;
     }
     setSignInPageOpen(false);
-    setJustSavedTitle(null);
     updateProject((prev) => ({ ...prev, screen: 'experiences' }));
     void refreshExperiences(user.id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -364,7 +366,7 @@ export default function App() {
     resetAnalytics();
     setUser(null);
     setExperiences([]);
-    setJustSavedTitle(null);
+    setSaveToast(null);
     setSignInPageOpen(false);
     if (project.screen === 'experiences') {
       updateProject((prev) => ({ ...prev, screen: 'home' }));
@@ -374,7 +376,6 @@ export default function App() {
   const handleContinueExperience = (record: SavedExperienceRecord) => {
     const hydrated = recordToWorkloreProject(record);
     setSignInPageOpen(false);
-    setJustSavedTitle(null);
     setProject(hydrated);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -461,7 +462,6 @@ export default function App() {
           <ReviewScreen
             project={project}
             isSavingProject={isSavingProject}
-            saveError={saveError}
             onUpdateProject={updateProject}
             onEditAnswers={() =>
               updateProject((prev) => ({ ...prev, screen: 'interview' }))
@@ -478,8 +478,6 @@ export default function App() {
             userEmail={user.email ?? null}
             loading={experiencesLoading}
             error={experiencesError}
-            justSavedTitle={justSavedTitle}
-            onDismissJustSaved={() => setJustSavedTitle(null)}
             onAddExperience={handleRebuildAnother}
             onContinueExperience={handleContinueExperience}
             onDeleteExperience={handleDeleteExperience}
@@ -512,6 +510,58 @@ export default function App() {
         open={privacyModalOpen}
         onClose={() => setPrivacyModalOpen(false)}
       />
+
+      {saveToast === 'success' && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center justify-between gap-3 rounded-[12px] border border-[#EADFE3] bg-white px-4 py-3 text-sm font-medium text-[#2A1A24] shadow-[0_14px_36px_rgba(42,26,36,0.16)] sm:w-auto"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Check
+              className="h-4 w-4 shrink-0 text-[#5B2147]"
+              aria-hidden="true"
+            />
+            <span>Saved to your account</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setSaveToast(null)}
+            aria-label="Close notification"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-[#6B5560] transition-colors hover:bg-[#FBF7F4] hover:text-[#2A1A24] cursor-pointer"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      {saveToast === 'error' && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="fixed bottom-6 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center justify-between gap-3 rounded-[12px] border border-[#EADFE3] bg-white px-4 py-3 text-sm font-medium text-[#2A1A24] shadow-[0_14px_36px_rgba(42,26,36,0.16)] sm:w-auto"
+        >
+          <span className="text-[#B91C1C]">Couldn&apos;t save. Try again.</span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={isSavingProject}
+              onClick={() => void handleSaveThisProject()}
+              className="rounded-[8px] bg-[#5B2147] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#4A1A3A] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            >
+              {isSavingProject ? 'Saving…' : 'Retry'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSaveToast(null)}
+              aria-label="Close notification"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-[#6B5560] transition-colors hover:bg-[#FBF7F4] hover:text-[#2A1A24] cursor-pointer"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {analyticsToast && (
         <div

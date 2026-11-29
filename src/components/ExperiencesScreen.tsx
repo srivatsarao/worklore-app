@@ -1,13 +1,5 @@
 import { FormEvent, useState } from 'react';
-import {
-  ArrowRight,
-  BookmarkCheck,
-  Check,
-  Copy,
-  Plus,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { ArrowRight, Check, Copy, Plus, Trash2 } from 'lucide-react';
 import { trackEvent } from '../lib/analytics';
 import { SavedExperienceRecord } from '../types/worklore';
 import { joinProWaitlist } from '../utils/experienceStorage';
@@ -18,8 +10,6 @@ interface ExperiencesScreenProps {
   userEmail: string | null;
   loading: boolean;
   error: string | null;
-  justSavedTitle: string | null;
-  onDismissJustSaved: () => void;
   onAddExperience: () => void;
   onContinueExperience: (record: SavedExperienceRecord) => void;
   onDeleteExperience: (id: string) => Promise<void>;
@@ -30,8 +20,6 @@ export function ExperiencesScreen({
   userEmail,
   loading,
   error,
-  justSavedTitle,
-  onDismissJustSaved,
   onAddExperience,
   onContinueExperience,
   onDeleteExperience,
@@ -141,48 +129,6 @@ export function ExperiencesScreen({
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-10 sm:px-8 sm:py-12">
-      {/* Session end prompt right after saving */}
-      {justSavedTitle && (
-        <div
-          role="status"
-          className="ph-no-capture mb-8 flex flex-col justify-between gap-4 rounded-[16px] border border-[#EADFE3] bg-[#FBF7F4] p-5 sm:flex-row sm:items-center"
-        >
-          <div className="flex items-start gap-3">
-            <BookmarkCheck
-              className="mt-0.5 h-5 w-5 shrink-0 text-[#5B2147]"
-              aria-hidden="true"
-            />
-            <div>
-              <p className="text-sm font-medium text-[#2A1A24]">
-                Saved “{justSavedTitle}” to your account.
-              </p>
-              <p className="mt-0.5 text-sm text-[#6B5560]">
-                Add your current project before you forget
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleAddClick}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#5B2147] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#4A1A3A] whitespace-nowrap cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Add another experience</span>
-            </button>
-            <button
-              type="button"
-              onClick={onDismissJustSaved}
-              aria-label="Dismiss saved notice"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-[#6B5560] hover:bg-[#F7F2EA] hover:text-[#2A1A24] cursor-pointer"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      )}
-
       {error && (
         <div
           role="alert"
@@ -234,6 +180,9 @@ export function ExperiencesScreen({
               </div>
               <p className="mt-1.5 text-sm text-[#6B5560]">
                 Saved projects in your own words, with client names hidden.
+              </p>
+              <p className="mt-1 text-[15px] text-[#6B5560]">
+                Add your current project before you forget.
               </p>
             </div>
 

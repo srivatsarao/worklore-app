@@ -588,22 +588,61 @@ export function applyHiddenNames(
     return [{ text, isHidden: false }];
   }
 
-  const pattern = validRules.map((r) => escapeRegExp(r.original)).join('|');
-  const regex = new RegExp(`(${pattern})`, 'gi');
-  const parts = text.split(regex);
+  const escapedNames = validRules.map((r) => escapeRegExp(r.original)).join('|');
+  const regex = new RegExp(
+    `(?:\\b(?:the|an|a)\\s+)?(${escapedNames})(?:(['’]s)\\b|(['’])(?=\\s|$|[.,;:!?\\)\\]]))?`,
+    'gi',
+  );
 
   const segments: MaskedSegment[] = [];
-  for (const part of parts) {
-    if (!part) continue;
-    const matched = validRules.find(
-      (r) => r.original.toLowerCase() === part.toLowerCase(),
-    );
-    if (matched) {
-      segments.push({ text: matched.replacement, isHidden: true });
-    } else {
-      segments.push({ text: part, isHidden: false });
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = regex.exec(text)) !== null) {
+    const matchStart = match.index;
+    const matchedName = match[1];
+    const possessiveWithS = match[2];
+    const trailingQuote = match[3];
+
+    if (matchStart > lastIndex) {
+      segments.push({
+        text: text.slice(lastIndex, matchStart),
+        isHidden: false,
+      });
     }
+
+    const matchedRule = validRules.find(
+      (r) => r.original.toLowerCase() === matchedName.toLowerCase(),
+    );
+    const baseLabel = matchedRule ? matchedRule.replacement : matchedName;
+
+    // A trailing apostrophe without "s" is a possessive unless it closes a single-quoted phrase
+    const prevChar = matchStart > 0 ? text[matchStart - 1] : '';
+    const isClosingSingleQuote =
+      Boolean(trailingQuote) && (prevChar === "'" || prevChar === '‘');
+    const isPossessive =
+      Boolean(possessiveWithS) ||
+      (Boolean(trailingQuote) && !isClosingSingleQuote);
+
+    const maskedText = isPossessive
+      ? /['’]s$/i.test(baseLabel)
+        ? baseLabel
+        : `${baseLabel}'s`
+      : baseLabel;
+
+    segments.push({ text: maskedText, isHidden: true });
+
+    if (isClosingSingleQuote && trailingQuote) {
+      segments.push({ text: trailingQuote, isHidden: false });
+    }
+
+    lastIndex = regex.lastIndex;
   }
+
+  if (lastIndex < text.length) {
+    segments.push({ text: text.slice(lastIndex), isHidden: false });
+  }
+
   return segments;
 }
 

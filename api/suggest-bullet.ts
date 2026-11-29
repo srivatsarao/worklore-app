@@ -101,7 +101,7 @@ export default async function handler(
 
   const bulletFocusInstruction =
     body.bulletType === 'decision'
-      ? 'Focus: "decision" bullet from decisions (past-tense action verb + the choice made + the specific evidence or reason the user gave for the choice, such as data reviewed, who they consulted, or what it showed — never replace a stated reason with a generic benefit).'
+      ? 'Focus: "decision" bullet from decisions (one grammatical sentence: past-tense action verb + the choice made + the specific evidence or reason the user gave, linked cleanly with ", which showed" or "because" — e.g. "after reviewing ticket data with the support lead, which showed most applicants only needed their status" — never replace a stated reason with a generic benefit).'
       : body.bulletType === 'ownership'
         ? 'Focus: "ownership" bullet from role + what_you_did (past-tense action verb + what they owned in outcome-level terms + scope or collaborators).'
         : 'Focus: "result" bullet from what_you_did + result (past-tense action verb + outcome-level deliverable described by its purpose for users + hidden-name label for whom if present + specific result linked with a cause word like "reducing", "cutting", "increasing", or "so that"; if result is missing, end after what was delivered).';
@@ -116,7 +116,7 @@ export default async function handler(
       : '',
     bulletFocusInstruction,
     '',
-    'Current bullet draft (rewrite cleanly into ONE sentence under 30 words with no semicolons):',
+    'Current bullet draft (rewrite cleanly into ONE grammatical sentence under 30 words with no semicolons):',
     verbValue ? `- Action verb hint: ${verbValue}` : '- Action verb: choose a strong past-tense verb from the user answers',
     currentDraft ? `- Current text: ${currentDraft}` : '- Current text: (empty — write from the relevant answers below)',
     body.how ? `- How: ${body.how}` : '',
