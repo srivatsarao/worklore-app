@@ -130,7 +130,7 @@ export default async function handler(
     '2. type "decision": from decisions (past-tense action verb + the choice made + the specific evidence or reason the user gave, linked cleanly with ", which showed" or "because" — e.g. "after reviewing ticket data with the support lead, which showed most applicants only needed their status" — never replace a stated reason with a generic benefit; if decisions is missing, return empty text "").',
     '3. type "ownership": from role + what_you_did (past-tense action verb + what they owned in outcome-level terms + scope or collaborators; if role is missing, return empty text "").',
     pastedNotes
-      ? 'Nothing lost: every number, count, team size, percentage, and named venue, publisher or tool in the original resume line must appear in at least one bullet. If role is missing but the original line states the role or team, write the ownership bullet from it.'
+      ? 'Nothing lost: every number, count, team size, percentage, and named venue, publisher or tool in the original resume line that belongs to THIS project must appear in at least one bullet. Ignore parts of the original line that describe other projects or the wider role; never mix projects. If role is missing but the original line states the role or team for this project, write the ownership bullet from it.'
       : '',
     'Never fill a missing gap. Prefer specific numbers or before-and-after wording from result. Set has_estimate true whenever any number in the bullet comes from an answer containing "about", "around", "roughly", "approximately", or "~".',
   ]

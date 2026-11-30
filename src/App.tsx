@@ -422,7 +422,7 @@ export default function App() {
       <Header
         userEmail={user?.email ?? null}
         activeScreen={signInPageOpen ? 'signin' : activeScreen}
-        onGoHome={handleGoHome}
+        onGoHome={user ? handleGoExperiences : handleGoHome}
         onOpenSignIn={() => {
           setSignInPageOpen(true);
           window.scrollTo({ top: 0, behavior: 'smooth' });

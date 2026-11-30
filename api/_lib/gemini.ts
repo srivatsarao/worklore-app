@@ -82,7 +82,7 @@ ${SHARED_BULLET_STYLE_RULES}
 
 Each bullet must be one grammatical sentence. For the "result" bullet, use the most specific result detail (numbers or before-and-after), never an earlier vague answer. For the "decision" bullet, preserve the exact evidence or reason the user gave for the choice and link it with ", which showed" or "because" (e.g. "after reviewing ticket data with the support lead, which showed most applicants only needed their status") rather than substituting a generic benefit. If a bullet's primary element is missing (e.g. decisions is missing for "decision", or role is missing for "ownership"), return an empty string "" for that bullet's text, unless the original resume line clearly covers it (e.g. it states their role or team size), in which case write that bullet from the original resume line.
 
-Nothing lost: the user's original resume line is the floor, not a suggestion. Every number, count, team size, percentage, and named venue, publisher, or tool in it must appear in at least one of the three bullets, placed in the bullet where it fits best. Improve and sharpen; never drop a fact the user already had.`;
+Nothing lost: when the user's original resume line describes this same project, it is the floor, not a suggestion. Every number, count, team size, percentage, and named venue, publisher, or tool in it that belongs to this project must appear in at least one of the three bullets, placed where it fits best. Improve and sharpen; never drop a fact the user already had. If parts of the original line describe other work (a different project, or their wider role), leave those parts out rather than mixing projects.`;
 
 export function bulletUsesApproximateAnswerNumber(
   bulletText: string,

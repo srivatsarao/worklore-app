@@ -92,6 +92,14 @@ interface BulletFeedbackState {
   reasons: BulletFeedbackReason[];
 }
 
+// Which bullets draw on which story answer, so edits can refresh the right ones
+const ELEMENT_TO_BULLET_TYPES: Partial<Record<ElementKey, ResumeBullet['type'][]>> = {
+  actions: ['result', 'ownership'],
+  result: ['result'],
+  decisions: ['decision'],
+  role: ['ownership'],
+};
+
 export function ReviewScreen({
   project,
   isSavingProject = false,
@@ -105,6 +113,8 @@ export function ReviewScreen({
   const [editingKey, setEditingKey] = useState<ElementKey | null>(null);
   const [editDraft, setEditDraft] = useState('');
   const [highlightedKey, setHighlightedKey] = useState<ElementKey | null>(null);
+  const [staleElementKey, setStaleElementKey] = useState<ElementKey | null>(null);
+  const [isUpdatingStale, setIsUpdatingStale] = useState(false);
   const [copied, setCopied] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
@@ -657,6 +667,12 @@ export function ReviewScreen({
     }));
     setEditingKey(null);
     setEditDraft('');
+    if (
+      dedupedCombined !== (prevEl.answerText ?? '').trim() &&
+      (ELEMENT_TO_BULLET_TYPES[key]?.length ?? 0) > 0
+    ) {
+      setStaleElementKey(key);
+    }
   };
 
   const activeBullets = project.bullets.filter((b) => b.isActive);
@@ -1036,7 +1052,7 @@ export function ReviewScreen({
             ) : (
               <>
                 <Copy className="h-4 w-4 text-[#6B5560]" aria-hidden="true" />
-                <span>Copy bullets</span>
+                <span>Copy all bullets</span>
               </>
             )}
           </button>
@@ -1123,8 +1139,9 @@ export function ReviewScreen({
                             : ''}
                       </span>
                     ))}
-                    . Add {missingOriginalFacts.length > 1 ? 'them' : 'it'} to a
-                    bullet below if {missingOriginalFacts.length > 1 ? 'they matter' : 'it matters'}.
+                    . If {missingOriginalFacts.length > 1 ? 'they belong' : 'it belongs'} to
+                    this project, add {missingOriginalFacts.length > 1 ? 'them' : 'it'} to a
+                    bullet below.
                   </p>
                 )}
               </div>
@@ -1152,6 +1169,52 @@ export function ReviewScreen({
               {isGeneratingBullets ? 3 : activeBullets.length} of 3 bullets
             </span>
           </div>
+
+          {staleElementKey && !isGeneratingBullets && (
+            <div
+              role="status"
+              className="flex flex-col gap-3 rounded-[12px] border border-[#EADFE3] bg-[#F5EDF1]/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <p className="text-sm text-[#2A1A24]">
+                You updated{' '}
+                <span className="font-medium">
+                  {ELEMENT_DEFINITIONS.find((d) => d.key === staleElementKey)?.label ??
+                    'an answer'}
+                </span>
+                . Refresh the bullets that use it?
+              </p>
+              <div className="flex shrink-0 items-center gap-3">
+                <button
+                  type="button"
+                  disabled={isUpdatingStale}
+                  onClick={async () => {
+                    const types = ELEMENT_TO_BULLET_TYPES[staleElementKey] ?? [];
+                    const targets = activeBullets.filter((b) => types.includes(b.type));
+                    setIsUpdatingStale(true);
+                    try {
+                      for (const target of targets) {
+                        await handleRewriteBullet(target);
+                      }
+                    } finally {
+                      setIsUpdatingStale(false);
+                      setStaleElementKey(null);
+                    }
+                  }}
+                  className="rounded-full bg-[#5B2147] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#4A1A3A] disabled:opacity-60 cursor-pointer"
+                >
+                  {isUpdatingStale ? 'Updating…' : 'Update bullets'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isUpdatingStale}
+                  onClick={() => setStaleElementKey(null)}
+                  className="text-xs font-medium text-[#6B5560] hover:text-[#2A1A24] cursor-pointer"
+                >
+                  Keep as is
+                </button>
+              </div>
+            </div>
+          )}
 
           {isGeneratingBullets && (
             <div role="status" aria-live="polite" className="space-y-4">
@@ -1698,7 +1761,7 @@ export function ReviewScreen({
                       className="h-4 w-4 text-[#6B5560]"
                       aria-hidden="true"
                     />
-                    <span>Copy bullets</span>
+                    <span>Copy all bullets</span>
                   </>
                 )}
               </button>

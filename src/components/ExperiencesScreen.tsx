@@ -474,7 +474,7 @@ export function ExperiencesScreen({
                         ) : (
                           <>
                             <Copy className="h-3.5 w-3.5 text-[#6B5560]" aria-hidden="true" />
-                            <span>Copy bullets</span>
+                            <span>Copy all bullets</span>
                           </>
                         )}
                       </button>
