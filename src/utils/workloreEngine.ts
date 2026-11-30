@@ -624,11 +624,19 @@ export function applyHiddenNames(
       Boolean(possessiveWithS) ||
       (Boolean(trailingQuote) && !isClosingSingleQuote);
 
+    // Keep sentence-start capitalisation ("The Acme team" -> "A software firm team")
+    const before = text.slice(0, matchStart);
+    const startsSentence = before.trim() === '' || /[.!?]\s+$|\n\s*$/.test(before);
+    const label =
+      startsSentence && /^[a-z]/.test(baseLabel)
+        ? baseLabel.charAt(0).toUpperCase() + baseLabel.slice(1)
+        : baseLabel;
+
     const maskedText = isPossessive
-      ? /['’]s$/i.test(baseLabel)
-        ? baseLabel
-        : `${baseLabel}'s`
-      : baseLabel;
+      ? /['’]s$/i.test(label)
+        ? label
+        : `${label}'s`
+      : label;
 
     segments.push({ text: maskedText, isHidden: true });
 

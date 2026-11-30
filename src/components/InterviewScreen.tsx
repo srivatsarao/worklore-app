@@ -1620,6 +1620,12 @@ export function InterviewScreen({
                   </div>
                 )}
 
+                {!isCompletedAll && !isCurrentRoughMarked && (
+                  <p className="px-2 pb-1 text-[11px] text-[#6B5560]">
+                    Prefer talking? Use your keyboard&apos;s microphone to dictate.
+                  </p>
+                )}
+
                 {!isCompletedAll && isCurrentRoughMarked && (
                   <p className="px-2 pb-1 text-[11px] text-[#8A5A12]">
                     Marked as rough — share your best guess in your own words.
