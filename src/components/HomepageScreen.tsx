@@ -200,7 +200,7 @@ export function HomepageScreen({
         <CursiveTexture />
 
         <div className="relative z-10 mx-auto max-w-3xl px-4 py-16 text-center sm:px-8 sm:py-24">
-          <h2 className="w-[729px] font-display text-[45px] font-medium leading-[1.25] text-[#FBF7F4] [text-wrap:balance]">
+          <h2 className="mx-auto w-full max-w-[729px] font-display text-[clamp(34px,9vw,45px)] font-medium leading-[1.15] text-[#FBF7F4] [overflow-wrap:anywhere] [text-wrap:balance] sm:leading-[1.25]">
             Your best work is already{' '}
             <Swoosh color="lime" className="whitespace-nowrap">
               behind you.
