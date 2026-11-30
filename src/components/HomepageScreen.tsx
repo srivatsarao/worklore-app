@@ -139,7 +139,7 @@ export function HomepageScreen({
           >
             <span className="block sm:inline">The job title stays.</span>{' '}
             <Swoosh color="lime" className="whitespace-nowrap">
-              The numbers don&apos;t.
+              The proof doesn&apos;t.
             </Swoosh>
           </h2>
         </div>
