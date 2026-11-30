@@ -137,9 +137,9 @@ export function HomepageScreen({
             id="problem-band-heading"
             className="font-display text-[clamp(30px,8vw,36px)] font-medium leading-[1.2] tracking-[-0.02em] text-[#FBF7F4] lg:text-[44px] [text-wrap:balance]"
           >
-            <span className="block sm:inline">You remember the project.</span>{' '}
+            <span className="block sm:inline">The job title stays.</span>{' '}
             <Swoosh color="lime" className="whitespace-nowrap">
-              Not the proof.
+              The numbers don&apos;t.
             </Swoosh>
           </h2>
         </div>
