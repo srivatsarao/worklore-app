@@ -20,6 +20,7 @@ interface GenerateBulletsRequestBody {
   projectTitle?: string;
   roleAtTime?: string;
   hiddenNameLabels?: string[];
+  pastedNotes?: string;
   answers?: {
     goal?: string;
     problem?: string;
@@ -64,6 +65,8 @@ export default async function handler(
   }
 
   const { answers, statuses } = body;
+  const pastedNotes =
+    typeof body.pastedNotes === 'string' ? body.pastedNotes.trim().slice(0, 1000) : '';
   const hiddenNameLabels = Array.isArray(body.hiddenNameLabels)
     ? body.hiddenNameLabels
         .filter((l): l is string => typeof l === 'string' && l.trim().length > 0)
@@ -74,6 +77,7 @@ export default async function handler(
   if (
     exceedsMaxChars(body.projectTitle, MAX_LABEL_CHARS) ||
     exceedsMaxChars(body.roleAtTime, MAX_LABEL_CHARS) ||
+    exceedsMaxChars(body.pastedNotes, MAX_ELEMENT_ANSWER_CHARS) ||
     exceedsMaxChars(answers.goal, MAX_ELEMENT_ANSWER_CHARS) ||
     exceedsMaxChars(answers.problem, MAX_ELEMENT_ANSWER_CHARS) ||
     exceedsMaxChars(answers.role, MAX_ELEMENT_ANSWER_CHARS) ||
@@ -107,8 +111,13 @@ export default async function handler(
     hiddenNameLabels.length > 0
       ? `Hidden-name client/organization label(s) to use for "for whom" where helpful: ${hiddenNameLabels.join(', ')}`
       : '',
+    pastedNotes
+      ? `User's original resume line (their own words; every fact here is theirs and may be used, including team size and verbs like "led"):\n${pastedNotes}`
+      : '',
     '',
-    'Merged user answers by element (use ONLY facts, numbers, tools, and domain context from these):',
+    pastedNotes
+      ? 'Merged user answers by element (use ONLY facts, numbers, tools, and domain context from these and the original resume line):'
+      : 'Merged user answers by element (use ONLY facts, numbers, tools, and domain context from these):',
     formatEntry('goal', 'goal'),
     formatEntry('problem', 'problem'),
     formatEntry('role', 'role'),
@@ -116,10 +125,13 @@ export default async function handler(
     formatEntry('what_you_did', 'what_you_did'),
     formatEntry('result', 'result'),
     '',
-    'Write exactly 3 bullets in this exact order (each ONE grammatical sentence, no semicolons, under 30 words):',
+    'Write exactly 3 bullets in this exact order (each ONE grammatical sentence, no semicolons, under 35 words):',
     '1. type "result": from what_you_did + result (past-tense action verb + outcome-level deliverable described by its purpose for users + hidden-name label for whom if present + specific result linked with a cause word like "reducing", "cutting", "increasing", or "so that"; if result is missing, end after what was delivered).',
     '2. type "decision": from decisions (past-tense action verb + the choice made + the specific evidence or reason the user gave, linked cleanly with ", which showed" or "because" — e.g. "after reviewing ticket data with the support lead, which showed most applicants only needed their status" — never replace a stated reason with a generic benefit; if decisions is missing, return empty text "").',
     '3. type "ownership": from role + what_you_did (past-tense action verb + what they owned in outcome-level terms + scope or collaborators; if role is missing, return empty text "").',
+    pastedNotes
+      ? 'Nothing lost: every number, count, team size, percentage, and named venue, publisher or tool in the original resume line must appear in at least one bullet. If role is missing but the original line states the role or team, write the ownership bullet from it.'
+      : '',
     'Never fill a missing gap. Prefer specific numbers or before-and-after wording from result. Set has_estimate true whenever any number in the bullet comes from an answer containing "about", "around", "roughly", "approximately", or "~".',
   ]
     .filter((line) => line !== undefined)

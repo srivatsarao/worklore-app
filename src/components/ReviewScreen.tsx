@@ -54,6 +54,7 @@ import {
   mergeElementAnswers,
   normalizeStatus,
   validateAiBullet,
+  findMissingOriginalFacts,
 } from '../utils/workloreEngine';
 import { MaskedText } from './MaskedText';
 import { StatusIndicator } from './StatusIndicator';
@@ -274,12 +275,18 @@ export function ReviewScreen({
     const validationCorpus = buildAllMaskedAnswersText(
       project.elements,
       project.hiddenNames,
-      [project.projectTitle, project.roleAtTime, ...hiddenNameLabels],
+      [
+        project.projectTitle,
+        project.roleAtTime,
+        project.pastedNotes,
+        ...hiddenNameLabels,
+      ],
     );
 
     const requestBody = JSON.stringify({
       projectTitle: mask(project.projectTitle).slice(0, 300),
       roleAtTime: mask(project.roleAtTime).slice(0, 300),
+      pastedNotes: mask(project.pastedNotes).slice(0, 1000),
       hiddenNameLabels,
       answers: maskedPayloadAnswers,
       statuses,
@@ -442,6 +449,7 @@ export function ReviewScreen({
     onUpdateProject,
     project.elements,
     project.hiddenNames,
+    project.pastedNotes,
     project.projectTitle,
     project.roleAtTime,
   ]);
@@ -757,6 +765,7 @@ export function ReviewScreen({
         bullet.text,
         project.projectTitle,
         project.roleAtTime,
+        project.pastedNotes,
         ...hiddenNameLabels,
       ],
     );
@@ -772,6 +781,7 @@ export function ReviewScreen({
         body: JSON.stringify({
           projectTitle: mask(project.projectTitle).slice(0, 300),
           roleAtTime: mask(project.roleAtTime).slice(0, 300),
+          pastedNotes: mask(project.pastedNotes).slice(0, 1000),
           hiddenNameLabels,
           bulletType: bullet.type,
           verb: bullet.verb || '',
@@ -960,6 +970,16 @@ export function ReviewScreen({
     (resultBulletItem?.bullet.source === 'ai' ||
       Boolean(resultBulletItem?.bullet.userEdited));
   const hasPastedNotes = project.pastedNotes.trim().length > 0;
+  const afterBulletItems = composedActiveBullets.filter(
+    (item) => item.composed.hasContent,
+  );
+  const missingOriginalFacts =
+    hasPastedNotes && isAfterReady
+      ? findMissingOriginalFacts(
+          applyHiddenNamesPlainText(project.pastedNotes, project.hiddenNames),
+          afterBulletItems.map((item) => item.composed.plainText),
+        )
+      : [];
 
   return (
     <main className="ph-no-capture mx-auto max-w-6xl px-4 py-8 sm:px-8 sm:py-12">
@@ -1061,20 +1081,48 @@ export function ReviewScreen({
             {isAfterReady && resultBulletItem ? (
               <div className="rounded-[10px] border border-[#EADFE3] bg-[#F5EDF1]/60 p-4">
                 <p className="text-xs font-medium text-[#5B2147]">After</p>
-                <p className="mt-2 text-sm leading-relaxed text-[#2A1A24]">
-                  <MaskedText
-                    text={resultBulletItem.composed.plainText}
-                    hiddenNames={project.hiddenNames}
-                  />
-                  {resultBulletItem.composed.hasEstimate && (
-                    <>
-                      {' '}
-                      <span className="text-xs font-medium text-[#8A5A12]">
-                        (estimate)
+                <ul className="mt-2 space-y-2 text-sm leading-relaxed text-[#2A1A24]">
+                  {afterBulletItems.map((item) => (
+                    <li key={item.bullet.id} className="flex gap-2">
+                      <span aria-hidden="true" className="text-[#8E3870]">
+                        •
                       </span>
-                    </>
-                  )}
-                </p>
+                      <span>
+                        <MaskedText
+                          text={item.composed.plainText}
+                          hiddenNames={project.hiddenNames}
+                        />
+                        {item.composed.hasEstimate && (
+                          <>
+                            {' '}
+                            <span className="text-xs font-medium text-[#8A5A12]">
+                              (estimate)
+                            </span>
+                          </>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {missingOriginalFacts.length > 0 && (
+                  <p className="mt-3 border-t border-[#EADFE3] pt-3 text-xs leading-relaxed text-[#6B5560]">
+                    Your original also mentions{' '}
+                    {missingOriginalFacts.map((fact, idx) => (
+                      <span key={fact}>
+                        <span className="font-medium text-[#2A1A24]">
+                          &ldquo;{fact}&rdquo;
+                        </span>
+                        {idx < missingOriginalFacts.length - 2
+                          ? ', '
+                          : idx === missingOriginalFacts.length - 2
+                            ? ' and '
+                            : ''}
+                      </span>
+                    ))}
+                    . Add {missingOriginalFacts.length > 1 ? 'them' : 'it'} to a
+                    bullet below if {missingOriginalFacts.length > 1 ? 'they matter' : 'it matters'}.
+                  </p>
+                )}
               </div>
             ) : (
               <div className="flex items-center px-1 py-2">

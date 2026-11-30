@@ -1386,3 +1386,52 @@ export function getStorySummaryStats(
     canFinish: coveredOrEstimateCount >= 2,
   };
 }
+
+/**
+ * "Nothing lost" check: returns short phrases from the user's original resume
+ * line whose numbers don't appear in any generated bullet (e.g. "5-member team",
+ * "3 research papers"). Years and date ranges are ignored.
+ */
+export function findMissingOriginalFacts(
+  originalText: string,
+  bulletTexts: string[],
+): string[] {
+  if (!originalText.trim()) return [];
+  const normalizeNumber = (value: string) =>
+    value.replace(/(?<=\d),(?=\d{3}\b)/g, '').replace(/%$/, '');
+  const bulletNumbers = new Set(
+    bulletTexts
+      .join(' ')
+      .replace(/(?<=\d),(?=\d{3}\b)/g, '')
+      .match(/\d+(?:\.\d+)?/g) ?? [],
+  );
+
+  const stopWords = new Set(['and', 'or', 'the', 'a', 'an', 'to', 'of', 'in', 'at', 'for', 'with', 'by', 'on']);
+  const phraseRegex =
+    /(?:^|[^\w.])(\d[\d,]*(?:\.\d+)?%?)((?:-[A-Za-z]+)?)((?:\s+[A-Za-z][\w-]*){0,2})/g;
+  const missing: string[] = [];
+  const seen = new Set<string>();
+  let match: RegExpExecArray | null;
+
+  while ((match = phraseRegex.exec(originalText)) !== null) {
+    const rawNumber = match[1];
+    const numberValue = normalizeNumber(rawNumber);
+    const isYear = /^(19|20)\d{2}$/.test(numberValue);
+    if (isYear || bulletNumbers.has(numberValue) || seen.has(numberValue)) {
+      continue;
+    }
+    seen.add(numberValue);
+    const words = match[3]
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    while (words.length > 0 && stopWords.has(words[words.length - 1].toLowerCase())) {
+      words.pop();
+    }
+    const phrase = [`${rawNumber}${match[2]}`, ...words].join(' ').trim();
+    missing.push(phrase);
+    if (missing.length >= 4) break;
+  }
+
+  return missing;
+}

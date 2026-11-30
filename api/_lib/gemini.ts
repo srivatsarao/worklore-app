@@ -61,26 +61,28 @@ const SHARED_BULLET_STYLE_RULES = `Style and structure rules for every bullet:
 - Each bullet MUST be ONE clean, grammatical sentence with NO semicolons.
 - Structure: past-tense action verb + what was delivered (described by its purpose for users, not its technical parts) + for whom (use the hidden-name replacement label, e.g. "for a retail bank", if the project has one) + the result, linked with a cause word such as "reducing", "cutting", "increasing", or "so that".
 - Prefer outcome-level nouns (e.g. "a self-serve status page and SMS updates") over component lists (e.g. "an API, status page, and SMS messages").
-- Keep each bullet under 30 words.
+- Keep each bullet under 35 words.
 - Start with a past-tense action verb, no "I", no first person. Prefer verbs the user used (e.g. built, owned, chose, mapped, shipped).
-- Use ONLY facts, numbers, tools, and claims that appear in the user's answers. Never invent, add, or round a number.
-- Never upgrade the user's role: do NOT use "led", "managed", "headed", "directed", "spearheaded", or "oversaw" unless that word or a clear equivalent appears in the user's answers.
+- Use ONLY facts, numbers, tools, and claims that appear in the user's answers or in their original resume line (both are the user's own words). Never invent, add, or round a number.
+- Never upgrade the user's role: do NOT use "led", "managed", "headed", "directed", "spearheaded", or "oversaw" unless that word or a clear equivalent appears in the user's answers or original resume line.
 - For any "decision" bullet: MUST include the specific evidence or reason the user gave for the choice (e.g. data reviewed, who they consulted, what it showed, or the constraint they cited). Link the evidence cleanly with ", which showed" or "because" (e.g. "after reviewing ticket data with the support lead, which showed most applicants only needed their status"). Never replace a stated reason with a generic benefit.
 - If the result is missing, end the bullet cleanly after what was done (never invent an outcome).
 - Always set has_estimate to true when ANY number in the bullet comes from an answer containing "about", "around", "roughly", "approximately", or "~". Do not append literal "(estimate)" to the bullet text itself — the app renders the "(estimate)" tag from has_estimate.
 - Target style example (STYLE ONLY — never copy this example's facts, numbers, or domain into other projects): "Built a self-serve loan application status page and SMS updates for a retail bank, reducing status tickets from about 150 to about 40 a week within 2 months." (with has_estimate: true).`;
 
-export const SUGGEST_BULLET_SYSTEM_INSTRUCTION = `Rewrite one resume bullet from the user's own project answers only.
+export const SUGGEST_BULLET_SYSTEM_INSTRUCTION = `Rewrite one resume bullet from the user's own words only: their project answers and, if given, their original resume line.
 
 ${SHARED_BULLET_STYLE_RULES}
 
 Reply only as JSON: { "bullet": "...", "sources": ["what_you_did", "decisions", "result"], "has_estimate": true | false }`;
 
-export const GENERATE_BULLETS_SYSTEM_INSTRUCTION = `Write three resume bullets from the user's own project answers only.
+export const GENERATE_BULLETS_SYSTEM_INSTRUCTION = `Write three resume bullets from the user's own words only: their project answers and, if given, their original resume line.
 
 ${SHARED_BULLET_STYLE_RULES}
 
-Each bullet must be one grammatical sentence. For the "result" bullet, use the most specific result detail (numbers or before-and-after), never an earlier vague answer. For the "decision" bullet, preserve the exact evidence or reason the user gave for the choice and link it with ", which showed" or "because" (e.g. "after reviewing ticket data with the support lead, which showed most applicants only needed their status") rather than substituting a generic benefit. If a bullet's primary element is missing (e.g. decisions is missing for "decision", or role is missing for "ownership"), return an empty string "" for that bullet's text.`;
+Each bullet must be one grammatical sentence. For the "result" bullet, use the most specific result detail (numbers or before-and-after), never an earlier vague answer. For the "decision" bullet, preserve the exact evidence or reason the user gave for the choice and link it with ", which showed" or "because" (e.g. "after reviewing ticket data with the support lead, which showed most applicants only needed their status") rather than substituting a generic benefit. If a bullet's primary element is missing (e.g. decisions is missing for "decision", or role is missing for "ownership"), return an empty string "" for that bullet's text, unless the original resume line clearly covers it (e.g. it states their role or team size), in which case write that bullet from the original resume line.
+
+Nothing lost: the user's original resume line is the floor, not a suggestion. Every number, count, team size, percentage, and named venue, publisher, or tool in it must appear in at least one of the three bullets, placed in the bullet where it fits best. Improve and sharpen; never drop a fact the user already had.`;
 
 export function bulletUsesApproximateAnswerNumber(
   bulletText: string,

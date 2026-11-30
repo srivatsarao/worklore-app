@@ -20,6 +20,7 @@ interface SuggestBulletRequestBody {
   projectTitle?: string;
   roleAtTime?: string;
   hiddenNameLabels?: string[];
+  pastedNotes?: string;
   verb?: string;
   bulletType?: string;
   currentText?: string;
@@ -65,6 +66,8 @@ export default async function handler(
   }
 
   const { answers, statuses } = body;
+  const pastedNotes =
+    typeof body.pastedNotes === 'string' ? body.pastedNotes.trim().slice(0, 1000) : '';
   const hiddenNameLabels = Array.isArray(body.hiddenNameLabels)
     ? body.hiddenNameLabels
         .filter((l): l is string => typeof l === 'string' && l.trim().length > 0)
@@ -75,6 +78,7 @@ export default async function handler(
   if (
     exceedsMaxChars(body.projectTitle, MAX_LABEL_CHARS) ||
     exceedsMaxChars(body.roleAtTime, MAX_LABEL_CHARS) ||
+    exceedsMaxChars(body.pastedNotes, MAX_ELEMENT_ANSWER_CHARS) ||
     exceedsMaxChars(body.verb, MAX_LABEL_CHARS) ||
     exceedsMaxChars(body.bulletType, MAX_LABEL_CHARS) ||
     exceedsMaxChars(body.currentText, 1000) ||
@@ -122,7 +126,12 @@ export default async function handler(
     body.how ? `- How: ${body.how}` : '',
     body.result ? `- Result: ${body.result}` : '',
     '',
-    "User's project answers (use ONLY words, facts, and numbers from these):",
+    pastedNotes
+      ? `User's original resume line (their own words; facts here, including team size and "led", may be used): ${pastedNotes}`
+      : '',
+    pastedNotes
+      ? "User's project answers (use ONLY words, facts, and numbers from these and the original resume line):"
+      : "User's project answers (use ONLY words, facts, and numbers from these):",
     `- what_you_did: ${answers.what_you_did?.trim() || '(missing)'}`,
     `- decisions: ${answers.decisions?.trim() || '(missing)'}`,
     `- result: ${answers.result?.trim() || '(missing)'}`,
