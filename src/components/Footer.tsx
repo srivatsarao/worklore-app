@@ -127,9 +127,8 @@ export function Footer({
           </div>
         </div>
 
-        <div className="mt-12 flex flex-col gap-2 border-t border-[#FBF7F4]/10 pt-6 text-sm text-[#D9C3D0]/80 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-12 border-t border-[#FBF7F4]/10 pt-6 text-sm text-[#D9C3D0]/80">
           <p>© 2026 Worklore · Free during beta</p>
-          <p>Designed and built by Srivatsa Rao</p>
         </div>
       </div>
     </footer>
