@@ -14,7 +14,7 @@ interface FooterProps {
 const PRODUCT_LINKS = [
   { id: 'how-it-works', label: 'How it works' },
   { id: 'features', label: 'Features' },
-  { id: 'interview', label: 'See an interview' },
+  { id: 'interview', label: 'Finding forgotten details' },
   { id: 'pricing', label: 'Pricing' },
   { id: 'faq', label: 'FAQ' },
 ];
