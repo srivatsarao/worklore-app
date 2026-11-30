@@ -188,7 +188,8 @@ export function Swoosh({
           d="M2 10 C42 15, 92 4, 134 9 C155 11, 169 8, 178 6"
           pathLength={1}
           stroke={strokeColor}
-          strokeWidth={2}
+          // ~0.08em thick at any text size, matching the hero handwriting weight
+          strokeWidth={6.5}
           strokeLinecap="round"
           className="edit-mark-stroke"
         />
