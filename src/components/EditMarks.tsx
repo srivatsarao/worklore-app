@@ -301,12 +301,12 @@ export function CursiveTexture() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute -inset-12 hidden select-none overflow-hidden md:flex flex-col justify-between gap-7 -rotate-3"
+      className="pointer-events-none absolute -inset-12 flex select-none flex-col justify-between gap-5 overflow-hidden -rotate-3 md:gap-7"
     >
       {rows.map((rowIdx) => (
         <div
           key={rowIdx}
-          className="flex whitespace-nowrap gap-10 font-cursive text-2xl text-[#FBF7F4]/[0.06]"
+          className="flex gap-6 whitespace-nowrap font-cursive text-lg text-[#FBF7F4]/[0.06] md:gap-10 md:text-2xl"
         >
           {[0, 1, 2].map((rep) => (
             <span key={rep} className="flex gap-10">
