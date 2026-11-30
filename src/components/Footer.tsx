@@ -14,7 +14,7 @@ interface FooterProps {
 const PRODUCT_LINKS = [
   { id: 'how-it-works', label: 'How it works' },
   { id: 'features', label: 'Features' },
-  { id: 'interview', label: 'Finding forgotten details' },
+  { id: 'interview', label: 'Forgotten details' },
   { id: 'pricing', label: 'Pricing' },
   { id: 'faq', label: 'FAQ' },
 ];
@@ -58,7 +58,7 @@ export function Footer({
           </div>
 
           {/* Product */}
-          <nav aria-label="Product" className="md:col-span-2 md:col-start-6">
+          <nav aria-label="Product" className="md:col-span-3 md:col-start-5 lg:col-span-2 lg:col-start-6">
             <p className={headingClass}>Product</p>
             <ul className="mt-4 space-y-3 text-[15px]">
               {PRODUCT_LINKS.map((link) => (
