@@ -36,6 +36,11 @@
     scroll-behavior: smooth;
   }
 
+  /* Keep anchored sections clear of the sticky header */
+  section[id] {
+    scroll-margin-top: 4rem;
+  }
+
   body {
     background-color: #FBF7F4;
     color: #2A1A24;

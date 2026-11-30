@@ -223,6 +223,25 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleGoToSection = (sectionId: string) => {
+    const scrollToSection = () => {
+      const target = document.getElementById(sectionId);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    };
+
+    if (!signInPageOpen && activeScreen === 'home') {
+      scrollToSection();
+      return;
+    }
+
+    setSignInPageOpen(false);
+    updateProject((prev) => ({ ...prev, screen: 'home' }));
+    // Wait for the homepage to render before scrolling
+    window.setTimeout(scrollToSection, 80);
+  };
+
   const handleStartNewFromHome = () => {
     setSignInPageOpen(false);
     if (hasResumableDraft) {
@@ -486,7 +505,19 @@ export default function App() {
       </div>
 
       <div className="relative z-10">
-        <Footer onOpenPrivacy={() => setPrivacyModalOpen(true)} />
+        <Footer
+          onOpenPrivacy={() => setPrivacyModalOpen(true)}
+          onGoToSection={handleGoToSection}
+          isSignedIn={Boolean(user)}
+          hasDraft={hasResumableDraft}
+          onStartNew={handleStartNewFromHome}
+          onResumeDraft={handleResumeDraft}
+          onOpenSignIn={() => {
+            setSignInPageOpen(true);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onGoExperiences={handleGoExperiences}
+        />
       </div>
 
       <AuthModal
