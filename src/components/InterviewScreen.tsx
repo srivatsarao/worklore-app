@@ -1394,7 +1394,17 @@ export function InterviewScreen({
                         idx === lastInterviewerIndex ? 'animate-message-fade' : ''
                       }`}
                     >
-                      <div className="max-w-[94%] sm:max-w-[88%]">
+                      <div
+                        className={`max-w-[94%] sm:max-w-[88%] ${
+                          isLastMessage && !isCompletedAll ? 'cursor-text' : ''
+                        }`}
+                        // Tapping the current question puts the cursor in the answer box
+                        onClick={
+                          isLastMessage && !isCompletedAll
+                            ? () => inputRef.current?.focus()
+                            : undefined
+                        }
+                      >
                         <p className="mb-2 text-xs font-medium tracking-wide text-[#6B5560]">
                           {def.label}
                         </p>
