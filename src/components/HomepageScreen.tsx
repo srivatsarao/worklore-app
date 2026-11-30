@@ -127,19 +127,21 @@ export function HomepageScreen({
 
       {/* c) Problem band (Aubergine #2D0C21 + Homemade Apple cursive texture) — sits on top of hero bottom edge */}
       <section
-        aria-label="Research insight"
+        aria-labelledby="problem-band-heading"
         className="relative z-10 w-full overflow-hidden bg-[#2D0C21] text-[#FBF7F4]"
       >
         <CursiveTexture />
 
         <div className="relative z-10 mx-auto max-w-4xl px-4 py-16 text-center sm:px-8 sm:py-24">
-          <blockquote className="font-display text-[25px] font-normal italic leading-[1.3] tracking-[-0.02em] text-[#FBF7F4] sm:text-4xl lg:text-[44px] [text-wrap:balance]">
-            “7 of 7 people we spoke to{' '}
+          <h2
+            id="problem-band-heading"
+            className="font-display text-[clamp(30px,8vw,36px)] font-medium leading-[1.2] tracking-[-0.02em] text-[#FBF7F4] lg:text-[44px] [text-wrap:balance]"
+          >
+            <span className="block sm:inline">You remember the project.</span>{' '}
             <Swoosh color="lime" className="whitespace-nowrap">
-              couldn&apos;t easily recover
-            </Swoosh>{' '}
-            a past result.”
-          </blockquote>
+              Not the proof.
+            </Swoosh>
+          </h2>
         </div>
       </section>
 
