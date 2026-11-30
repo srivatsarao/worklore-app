@@ -68,6 +68,7 @@ export interface AnalyticsEventMap {
     reason: 'timeout' | 'rate_limit' | 'error';
   };
   tour_started: undefined;
+  voice_input_started: undefined;
   tour_step_viewed: {
     step: 1 | 2 | 3;
   };

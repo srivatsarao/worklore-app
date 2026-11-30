@@ -81,10 +81,10 @@ export function HomepageScreen({
 
               <p className="mt-6 max-w-[560px] text-[clamp(1.125rem,1.5vw,1.3125rem)] font-normal leading-[1.5] text-[#6B5560]">
                 <span className="block lg:whitespace-nowrap">
-                  The results and story behind your work.
+                  Answer a few questions about a past project.
                 </span>
                 <span className="block lg:whitespace-nowrap">
-                  Without AI making it up.
+                  Get resume bullets, with nothing made up.
                 </span>
               </p>
 

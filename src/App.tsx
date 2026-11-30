@@ -517,6 +517,7 @@ export default function App() {
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
           onGoExperiences={handleGoExperiences}
+          variant={!signInPageOpen && activeScreen === 'home' ? 'full' : 'compact'}
         />
       </div>
 

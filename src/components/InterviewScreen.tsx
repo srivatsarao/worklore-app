@@ -9,10 +9,13 @@ import {
   ArrowRight,
   ChevronDown,
   ChevronUp,
+  Mic,
   Send,
+  Square,
   SlidersHorizontal,
 } from 'lucide-react';
 import { trackEvent } from '../lib/analytics';
+import { useSpeechInput } from '../lib/useSpeechInput';
 import {
   ChatMessage,
   ElementKey,
@@ -92,6 +95,7 @@ export function InterviewScreen({
   onFinishToReview,
 }: InterviewScreenProps) {
   const [draft, setDraft] = useState('');
+  const speech = useSpeechInput(draft, setDraft);
   const [isThinking, setIsThinking] = useState(false);
   const [thinkingSlow, setThinkingSlow] = useState(false);
   const [pendingRoughElement, setPendingRoughElement] =
@@ -925,6 +929,7 @@ export function InterviewScreen({
     const trimmed = rawText.trim();
     if (!trimmed || isCompletedAll || isThinking || submittingRef.current) return;
     submittingRef.current = true;
+    speech.cancel();
 
     const activeIndex = project.currentElementIndex;
     const def = ELEMENT_DEFINITIONS[activeIndex];
@@ -1456,6 +1461,13 @@ export function InterviewScreen({
                               </div>
                             );
                           })}
+                          <button
+                            type="button"
+                            onClick={() => inputRef.current?.focus()}
+                            className="px-1 text-sm text-[#6B5560] underline decoration-[#D9C3D0] underline-offset-4 transition-colors hover:text-[#2A1A24] hover:decoration-[#8E3870] cursor-pointer"
+                          >
+                            or just type your answer
+                          </button>
                         </div>
                       )}
                     </div>
@@ -1591,6 +1603,36 @@ export function InterviewScreen({
                         className="max-h-40 w-full resize-none overflow-y-auto border-0 bg-transparent px-2 py-2 text-[15px] leading-relaxed text-[#2A1A24] placeholder:text-[#7A6A72] placeholder:opacity-100 focus:outline-none focus-visible:outline-none"
                       />
                     </div>
+                    {speech.isSupported && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (speech.isListening) {
+                            speech.stop();
+                          } else {
+                            speech.start();
+                            trackEvent('voice_input_started');
+                          }
+                        }}
+                        disabled={isThinking}
+                        aria-pressed={speech.isListening}
+                        aria-label={
+                          speech.isListening ? 'Stop speaking' : 'Speak your answer'
+                        }
+                        title={speech.isListening ? 'Stop' : 'Speak your answer'}
+                        className={`mb-1 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors duration-150 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+                          speech.isListening
+                            ? 'animate-pulse border-[#8E3870] bg-[#8E3870] text-white motion-reduce:animate-none'
+                            : 'border-[#9C8A93] bg-white text-[#5B2147] hover:border-[#5B2147] hover:bg-[#F4ECEF]'
+                        }`}
+                      >
+                        {speech.isListening ? (
+                          <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                        ) : (
+                          <Mic className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </button>
+                    )}
                     <button
                       type="submit"
                       disabled={!draft.trim() || isThinking}
@@ -1620,11 +1662,29 @@ export function InterviewScreen({
                   </div>
                 )}
 
-                {!isCompletedAll && !isCurrentRoughMarked && (
-                  <p className="px-2 pb-1 text-[11px] text-[#6B5560]">
-                    Prefer talking? Use your keyboard&apos;s microphone to dictate.
+                {!isCompletedAll && speech.isListening && (
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    className="px-2 pb-1 text-[11px] font-medium text-[#8E3870]"
+                  >
+                    Listening… speak naturally, then tap stop or Send.
                   </p>
                 )}
+
+                {!isCompletedAll && !speech.isListening && speech.error && (
+                  <p role="alert" className="px-2 pb-1 text-[11px] text-[#8A5A12]">
+                    {speech.error}
+                  </p>
+                )}
+
+                {!isCompletedAll &&
+                  !isCurrentRoughMarked &&
+                  !speech.isSupported && (
+                    <p className="px-2 pb-1 text-[11px] text-[#6B5560]">
+                      Prefer talking? Use your keyboard&apos;s microphone to dictate.
+                    </p>
+                  )}
 
                 {!isCompletedAll && isCurrentRoughMarked && (
                   <p className="px-2 pb-1 text-[11px] text-[#8A5A12]">

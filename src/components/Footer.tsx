@@ -9,6 +9,7 @@ interface FooterProps {
   onResumeDraft: () => void;
   onOpenSignIn: () => void;
   onGoExperiences: () => void;
+  variant?: 'full' | 'compact';
 }
 
 const PRODUCT_LINKS = [
@@ -33,6 +34,7 @@ export function Footer({
   onResumeDraft,
   onOpenSignIn,
   onGoExperiences,
+  variant = 'full',
 }: FooterProps) {
   const handleSectionClick = (
     event: MouseEvent<HTMLAnchorElement>,
@@ -41,6 +43,23 @@ export function Footer({
     event.preventDefault();
     onGoToSection(sectionId);
   };
+
+  if (variant === 'compact') {
+    return (
+      <footer className="w-full border-t border-[#EADFE3] bg-[#FBF7F4]">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-5 text-xs text-[#6B5560] sm:px-8">
+          <p>© 2026 Worklore</p>
+          <button
+            type="button"
+            onClick={onOpenPrivacy}
+            className="underline decoration-[#D9C3D0] underline-offset-4 transition-colors hover:text-[#2A1A24] hover:decoration-[#8E3870] cursor-pointer"
+          >
+            Privacy
+          </button>
+        </div>
+      </footer>
+    );
+  }
 
   return (
     <footer className="w-full bg-[#1E0816] text-[#D9C3D0]">

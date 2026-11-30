@@ -58,6 +58,14 @@ export function PrivacyModal({ open, onClose }: PrivacyModalProps) {
             we store only your email address to notify you at launch.
           </p>
           <p>
+            <strong className="font-medium text-[#2A1A24]">
+              Speaking instead of typing is optional.
+            </strong>{' '}
+            If you use the microphone button, your browser turns speech into
+            text (in Chrome, this is processed by Google). Worklore receives
+            only the text, never the audio.
+          </p>
+          <p>
             We use PostHog (EU) for anonymous usage analytics. It never records
             what you type.
           </p>

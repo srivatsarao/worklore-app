@@ -127,6 +127,39 @@ export function ExperiencesScreen({
 
   const showGentleLimitBanner = hasThreeOrMore || showThirdProjectNote;
 
+  // Light dashboard: computed only from what each saved project already holds
+  const bulletsReady = experiences.reduce(
+    (total, record) =>
+      total +
+      (record.bullets ?? []).filter(
+        (b) =>
+          b.isActive &&
+          composeBulletParts(b, record.hidden_names ?? []).hasContent,
+      ).length,
+    0,
+  );
+  const detailsCaptured = experiences.reduce(
+    (total, record) => total + Math.max(0, Math.min(6, record.story_strength ?? 0)),
+    0,
+  );
+  const roughDetails = experiences.reduce(
+    (total, record) =>
+      total +
+      Object.values(record.statuses ?? {}).filter(
+        (s) => s === 'rough' || s === 'estimate',
+      ).length,
+    0,
+  );
+  const nextProject = [...experiences]
+    .filter((record) => (record.story_strength ?? 0) < 6)
+    .sort((a, b) => (a.story_strength ?? 0) - (b.story_strength ?? 0))[0];
+  const nextMissing = nextProject
+    ? (Array.isArray(nextProject.missing_elements)
+        ? nextProject.missing_elements
+        : []
+      ).slice(0, 2)
+    : [];
+
   return (
     <main className="mx-auto max-w-5xl px-4 py-10 sm:px-8 sm:py-12">
       {error && (
@@ -195,6 +228,85 @@ export function ExperiencesScreen({
               <span>Add another experience</span>
             </button>
           </div>
+
+          {/* Light dashboard summary */}
+          <section
+            aria-label="Your progress"
+            className="mt-6 grid grid-cols-1 gap-3"
+          >
+            <dl className="grid grid-cols-3 gap-3">
+              <div className="rounded-[14px] border border-[#EADFE3] bg-white px-4 py-3.5">
+                <dt className="text-xs text-[#6B5560]">Projects saved</dt>
+                <dd className="mt-1 font-display text-2xl font-medium text-[#2A1A24] tabular-nums">
+                  {experiences.length}
+                </dd>
+              </div>
+              <div className="rounded-[14px] border border-[#EADFE3] bg-white px-4 py-3.5">
+                <dt className="text-xs text-[#6B5560]">Bullets ready</dt>
+                <dd className="mt-1 font-display text-2xl font-medium text-[#2A1A24] tabular-nums">
+                  {bulletsReady}
+                </dd>
+              </div>
+              <div className="rounded-[14px] border border-[#EADFE3] bg-white px-4 py-3.5">
+                <dt className="text-xs text-[#6B5560]">Story details</dt>
+                <dd className="mt-1 font-display text-2xl font-medium text-[#2A1A24] tabular-nums">
+                  {detailsCaptured}
+                  <span className="text-sm font-normal text-[#6B5560]">
+                    {' '}
+                    / {experiences.length * 6}
+                  </span>
+                </dd>
+              </div>
+            </dl>
+
+            <div className="flex flex-col justify-between gap-3 rounded-[14px] border border-[#EADFE3] bg-[#F5EDF1]/60 px-4 py-3.5 sm:flex-row sm:items-center sm:gap-6">
+              <div>
+                <p className="text-xs font-medium text-[#5B2147]">Next step</p>
+                {nextProject ? (
+                  <p className="mt-1 text-sm leading-relaxed text-[#2A1A24]">
+                    <span className="font-medium">{nextProject.project_name}</span>{' '}
+                    {nextMissing.length > 0
+                      ? `still needs ${nextMissing.join(' and ')}.`
+                      : 'has a few gaps left.'}{' '}
+                    Fill them in to make its bullets stronger.
+                  </p>
+                ) : (
+                  <p className="mt-1 text-sm leading-relaxed text-[#2A1A24]">
+                    Every saved project is complete. Add your current one while
+                    the details are fresh.
+                  </p>
+                )}
+                {roughDetails > 0 && (
+                  <p className="mt-1 text-xs text-[#8A5A12]">
+                    {roughDetails} {roughDetails === 1 ? 'detail is' : 'details are'}{' '}
+                    marked rough. Firm {roughDetails === 1 ? 'it' : 'them'} up
+                    when you find the real numbers.
+                  </p>
+                )}
+              </div>
+              <div className="shrink-0">
+                {nextProject ? (
+                  <button
+                    type="button"
+                    onClick={() => onContinueExperience(nextProject)}
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-[#5B2147] underline decoration-[#D9C3D0] underline-offset-4 transition-colors hover:decoration-[#5B2147] cursor-pointer"
+                  >
+                    <span>Continue this project</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleAddClick}
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-[#5B2147] underline decoration-[#D9C3D0] underline-offset-4 transition-colors hover:decoration-[#5B2147] cursor-pointer"
+                  >
+                    <span>Add a project</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
 
           {/* Gentle Pro waitlist note on a third project (never blocks beta continuation) */}
           {showGentleLimitBanner && (
