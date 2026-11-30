@@ -2,7 +2,7 @@ import { ArrowRight } from 'lucide-react';
 import { ScreenId } from '../types/worklore';
 import { CursiveTexture, Swoosh } from './EditMarks';
 import { FaqSection } from './FaqSection';
-import { HeroPreview } from './HeroPreview';
+import { HeroMobilePreview, HeroPreview } from './HeroPreview';
 import { InterviewDemoSection } from './InterviewDemoSection';
 import { PricingSection } from './PricingSection';
 import { SectionHeading } from './SectionHeading';
@@ -50,10 +50,10 @@ export function HomepageScreen({
     <main>
       {/* b) Hero Section (Paper #FBF7F4) — overflow-hidden crops bottom of browser window cleanly */}
       <section className="relative overflow-hidden bg-[#FBF7F4]">
-        <div className="mx-auto w-full max-w-6xl px-4 pt-10 pb-16 sm:px-8 sm:pt-14 lg:pt-[88px] lg:pb-0">
-          <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-[clamp(64px,7vw,120px)]">
+        <div className="mx-auto w-full max-w-6xl px-4 pt-10 pb-12 sm:px-8 sm:pt-14 md:pb-16 lg:pt-[88px] lg:pb-0">
+          <div className="grid grid-cols-1 items-start gap-6 md:gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-[clamp(64px,7vw,120px)]">
             {/* Left: Editorial Hero Copy */}
-            <div className="flex min-w-0 flex-col justify-start pb-2 lg:pb-[72px]">
+            <div className="flex min-w-0 flex-col justify-start pb-0 md:pb-2 lg:pb-[72px]">
               <h1 className="font-display text-[clamp(3rem,5.2vw,4.5rem)] font-medium leading-[1.02] tracking-[-0.025em] text-[#2A1A24]">
                 <span className="sr-only">
                   Remember what you actually achieved.
@@ -112,8 +112,13 @@ export function HomepageScreen({
               </div>
             </div>
 
-            {/* Right: Content-sized macOS BrowserWindow — top-aligned with heading, bottom border cropped by hero edge */}
-            <div className="-mx-4 min-w-0 px-4 pt-3 -mt-3 max-h-[420px] overflow-hidden lg:mx-0 lg:mt-0 lg:-mb-[10px] lg:max-h-none lg:overflow-visible lg:px-0 lg:pt-0">
+            {/* Mobile (<768px): Native white preview card — full width, uncropped */}
+            <div className="min-w-0 md:hidden">
+              <HeroMobilePreview />
+            </div>
+
+            {/* Tablet & Desktop (>=768px): Content-sized macOS BrowserWindow — top-aligned with heading, bottom border cropped by hero edge */}
+            <div className="hidden md:block -mx-4 min-w-0 px-4 pt-3 -mt-3 max-h-[420px] overflow-hidden lg:mx-0 lg:mt-0 lg:-mb-[10px] lg:max-h-none lg:overflow-visible lg:px-0 lg:pt-0">
               <HeroPreview />
             </div>
           </div>

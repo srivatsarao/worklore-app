@@ -12,6 +12,49 @@ const STORY_STRENGTH_ROWS: { label: string; status: ElementStatus }[] = [
   { label: 'Result', status: 'rough' },
 ];
 
+export function HeroMobilePreview() {
+  return (
+    <div
+      aria-label="Preview of the Worklore interview screen showing a Result question, a recovered result answer, and Story strength at 5 of 6."
+      className="pointer-events-none select-none w-full rounded-[16px] border border-[#E2D6DC] bg-white p-5 shadow-[0_16px_32px_-12px_rgba(45,12,33,0.2)]"
+    >
+      {/* 1. Interviewer question */}
+      <div>
+        <p className="text-xs font-medium text-[#6B5560]">Result</p>
+        <p className="mt-1 font-display text-[19px] leading-[1.35] text-[#2A1A24]">
+          What changed after it went live? A rough number or a before-and-after
+          works.
+        </p>
+      </div>
+
+      {/* 2. User answer with "Result recovered" label */}
+      <div className="mt-4 flex flex-col items-end gap-1.5">
+        <span className="text-xs font-medium text-[#8E3870]">
+          Result recovered
+        </span>
+        <div className="ml-3 rounded-[16px] border border-[#8E3870]/30 bg-[#F9E8F2] px-4 py-3 text-[15px] leading-relaxed text-[#2A1A24] shadow-[0_2px_10px_rgba(142,56,112,0.08)]">
+          Tickets dropped from about 150 to about 40 a week within 2 months.
+        </div>
+      </div>
+
+      {/* 3. Compact Story strength row */}
+      <div className="mt-5 border-t border-[#EADFE3] pt-4">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="font-display text-[15px] font-medium text-[#2A1A24]">
+            Story strength
+          </span>
+          <span className="font-display text-[15px] font-medium text-[#2A1A24] tabular-nums">
+            5 of 6
+          </span>
+        </div>
+        <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[#EADFE3]">
+          <div className="accent-gradient h-full w-5/6 rounded-full" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function HeroPreview() {
   return (
     <div
