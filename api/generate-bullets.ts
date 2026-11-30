@@ -179,7 +179,10 @@ export default async function handler(
       const rawBulletText =
         matched && typeof matched.text === 'string' ? matched.text.trim() : '';
       const hadEstimateTag = /\(estimate\)\s*$/i.test(rawBulletText);
-      const text = rawBulletText.replace(/\s*\(estimate\)\s*$/i, '').trim();
+      const cleanedText = rawBulletText.replace(/\s*\(estimate\)\s*$/i, '').trim();
+      // Drop fragments (e.g. a single word) so the client can fall back cleanly
+      const text =
+        cleanedText.split(/\s+/).filter(Boolean).length < 5 ? '' : cleanedText;
       const sources =
         matched && Array.isArray(matched.sources)
           ? matched.sources.filter((s): s is string => typeof s === 'string')

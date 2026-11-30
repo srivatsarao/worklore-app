@@ -342,8 +342,11 @@ export function ReviewScreen({
               validationCorpus,
               project.hiddenNames,
             );
+            // A real bullet needs a verb, an object and some context
+            const isFragment =
+              rawText.length > 0 && rawText.split(/\s+/).filter(Boolean).length < 5;
 
-            if (!check.valid) {
+            if (!check.valid || isFragment) {
               return buildFallbackBulletForType(
                 type,
                 project.elements,
@@ -820,7 +823,8 @@ export function ReviewScreen({
         project.hiddenNames,
       );
 
-      if (!validation.valid) {
+      const isFragment = candidate.split(/\s+/).filter(Boolean).length < 5;
+      if (!validation.valid || isFragment) {
         setRewriteNotices((prev) => ({
           ...prev,
           [bullet.id]:
