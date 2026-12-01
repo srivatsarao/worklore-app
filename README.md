@@ -10,7 +10,7 @@ Live: **https://worklore.vercel.app**
 
 ## The problem
 
-When it's time to update a resume, most people remember the project but not the proof: the numbers, the decisions, why it mattered. Asking a chatbot to "write my bullets" doesn't help with that. It can only work with what you bring, and it fills the gaps with plausible-sounding claims you can't defend in an interview.
+When it's time to update a resume, most people remember the project but not the proof: the numbers, the decisions, why it mattered. Asking a chatbot to "write my bullets" doesn't help with that. It polishes what you bring and suggests adding a number "if you have one", but it can't help you recover what you've forgotten.
 
 ## How it works
 
