@@ -62,7 +62,7 @@ function getChipConfig(elementKey: ElementKey): Array<{
       key: 'not_sure',
       label: 'Not sure',
       id: 'chip-hint-not-sure',
-      hint: 'Move on. This part stays missing.',
+      hint: 'Move on. You can ask someone who was there later.',
     },
     {
       key: 'rough',

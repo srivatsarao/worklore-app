@@ -51,6 +51,7 @@ import {
   ELEMENT_DEFINITIONS,
   ELEMENT_MAP,
   evaluateElementStatus,
+  extractFirstSentence,
   extractLeadingVerb,
   extractVerbsFromAnswers,
   getCombinedElementAnswer,
@@ -66,6 +67,7 @@ import {
 import { MaskedText } from './MaskedText';
 import { StatusIndicator } from './StatusIndicator';
 import { InterviewAnswers } from './InterviewAnswers';
+import { AskTeammateModal } from './AskTeammateModal';
 
 interface ReviewScreenProps {
   project: WorkloreProject;
@@ -125,6 +127,7 @@ export function ReviewScreen({
   const [isUpdatingStale, setIsUpdatingStale] = useState(false);
   const [copied, setCopied] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [askKey, setAskKey] = useState<ElementKey | null>(null);
 
   const hasAnyAnswer = useMemo(
     () =>
@@ -719,6 +722,46 @@ export function ReviewScreen({
       dedupedCombined !== (prevEl.answerText ?? '').trim() &&
       (ELEMENT_TO_BULLET_TYPES[key]?.length ?? 0) > 0
     ) {
+      setStaleElementKey(key);
+    }
+  };
+
+  // A teammate's reply joins the story as its own answer, credited by role,
+  // so bullets can use it and the number check accepts its numbers.
+  const handleAddTeammateReply = (key: ElementKey, reply: string, who: string) => {
+    const role = who.replace(/^(?:the|my|our)\s+/i, '').trim();
+    const credit = role ? `the ${role}` : 'a teammate';
+    const entry = applyHiddenNamesPlainText(
+      `According to ${credit}: ${reply}`,
+      project.hiddenNames,
+    );
+    const prevEl = project.elements[key];
+    const existing =
+      Array.isArray(prevEl.answers) && prevEl.answers.length > 0
+        ? prevEl.answers
+        : prevEl.answerText?.trim()
+          ? [prevEl.answerText.trim()]
+          : [];
+    const nextAnswers = dedupeElementAnswers([...existing, entry]);
+    const combined = mergeElementAnswers(nextAnswers);
+    const nextStatus = evaluateElementStatus(key, combined, prevEl.isEstimateFlagged, false);
+
+    onUpdateProject((prev) => ({
+      ...prev,
+      elements: {
+        ...prev.elements,
+        [key]: {
+          ...prev.elements[key],
+          answerText: combined,
+          answers: nextAnswers,
+          status: nextStatus,
+          skippedOrNotSure: false,
+        },
+      },
+    }));
+    setAskKey(null);
+    window.setTimeout(() => scrollToStoryElement(key), 50);
+    if ((ELEMENT_TO_BULLET_TYPES[key]?.length ?? 0) > 0) {
       setStaleElementKey(key);
     }
   };
@@ -1670,7 +1713,14 @@ export function ReviewScreen({
                         'missing' && (
                         <p className="mt-2 text-xs font-medium text-[#8A5A12]">
                           Result is missing — add a rough number or
-                          before-and-after to strengthen this bullet.
+                          before-and-after to strengthen this bullet.{' '}
+                          <button
+                            type="button"
+                            onClick={() => setAskKey('result')}
+                            className="font-medium text-[#5B2147] underline underline-offset-4 hover:text-[#4A1A3A] cursor-pointer"
+                          >
+                            Ask someone who was there
+                          </button>
                         </p>
                       )}
 
@@ -2060,12 +2110,29 @@ export function ReviewScreen({
                         </div>
                       </div>
                     ) : hasAnswer ? (
-                      <p className="mt-2 text-sm leading-relaxed text-[#2A1A24]">
-                        <MaskedText
-                          text={displayedAnswer}
-                          hiddenNames={project.hiddenNames}
-                        />
-                      </p>
+                      <>
+                        <p className="mt-2 text-sm leading-relaxed text-[#2A1A24]">
+                          <MaskedText
+                            text={displayedAnswer}
+                            hiddenNames={project.hiddenNames}
+                          />
+                        </p>
+                        {/\bAccording to (?:the |a )/.test(displayedAnswer) && (
+                          <p className="mt-1.5 text-xs font-medium text-[#3F6212]">
+                            Includes what someone who was there said
+                          </p>
+                        )}
+                        {normalizeStatus(el.status) !== 'covered' &&
+                          !/\bAccording to (?:the |a )/.test(displayedAnswer) && (
+                          <button
+                            type="button"
+                            onClick={() => setAskKey(def.key)}
+                            className="mt-1.5 text-xs font-medium text-[#5B2147] underline underline-offset-4 hover:text-[#4A1A3A] cursor-pointer"
+                          >
+                            Not sure? Ask someone who was there
+                          </button>
+                        )}
+                      </>
                     ) : (
                       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#6B5560]">
                         <span>Not added yet.</span>
@@ -2076,6 +2143,14 @@ export function ReviewScreen({
                         >
                           Answer this question
                         </button>
+                        <span aria-hidden="true">·</span>
+                        <button
+                          type="button"
+                          onClick={() => setAskKey(def.key)}
+                          className="font-medium text-[#5B2147] underline underline-offset-4 hover:text-[#4A1A3A] cursor-pointer"
+                        >
+                          Ask someone who was there
+                        </button>
                       </div>
                     )}
                   </div>
@@ -2085,6 +2160,28 @@ export function ReviewScreen({
           </div>
         </aside>
       </div>
+
+      {askKey && (
+        <AskTeammateModal
+          elementKey={askKey}
+          elementLabel={ELEMENT_MAP[askKey].label}
+          projectTitle={applyHiddenNamesPlainText(project.projectTitle, project.hiddenNames)}
+          roughAnswer={
+            normalizeStatus(project.elements[askKey].status) === 'rough'
+              ? applyHiddenNamesPlainText(
+                  extractFirstSentence(
+                    project.elements[askKey].answers?.[0] ??
+                      project.elements[askKey].answerText ??
+                      '',
+                  ),
+                  project.hiddenNames,
+                )
+              : ''
+          }
+          onClose={() => setAskKey(null)}
+          onAddReply={(reply, who) => handleAddTeammateReply(askKey, reply, who)}
+        />
+      )}
 
       {/* Confirmation Modal for Rebuild Another Project */}
       {confirmResetOpen && (

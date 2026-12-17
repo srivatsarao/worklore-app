@@ -81,6 +81,16 @@ export interface AnalyticsEventMap {
     saved_projects: number;
   };
   interview_answers_tapped: undefined;
+  ask_teammate_opened: {
+    element: ElementKey;
+  };
+  ask_teammate_sent: {
+    element: ElementKey;
+    channel: 'copy' | 'whatsapp' | 'linkedin';
+  };
+  ask_teammate_answer_added: {
+    element: ElementKey;
+  };
   guardrail_blocked: {
     reason: 'number' | 'hidden_name' | 'leadership' | 'first_person';
   };
