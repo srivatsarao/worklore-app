@@ -7,6 +7,7 @@ import {
   useState,
 } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
@@ -19,6 +20,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  ShieldCheck,
   ThumbsDown,
   ThumbsUp,
   Trash2,
@@ -35,6 +37,10 @@ import {
   applyVerbToBulletText,
   buildAllMaskedAnswersText,
   buildFallbackBulletForType,
+  containsOriginalHiddenName,
+  describeBlockedDraft,
+  findUnfoundedLeadershipWord,
+  findUnfoundedNumbers,
   buildFallbackBullets,
   BULLET_META,
   BULLET_ORDER,
@@ -53,6 +59,7 @@ import {
   makeId,
   mergeElementAnswers,
   normalizeStatus,
+  traceBulletNumbers,
   validateAiBullet,
   findMissingOriginalFacts,
 } from '../utils/workloreEngine';
@@ -385,11 +392,24 @@ export function ReviewScreen({
               rawText.length > 0 && rawText.split(/\s+/).filter(Boolean).length < 5;
 
             if (!check.valid || isFragment) {
-              return buildFallbackBulletForType(
+              const fallback = buildFallbackBulletForType(
                 type,
                 project.elements,
                 project.hiddenNames,
               );
+              if (!check.valid) {
+                trackEvent('guardrail_blocked', { reason: check.reason ?? 'number' });
+              }
+              return check.valid
+                ? fallback
+                : {
+                    ...fallback,
+                    guardNote: describeBlockedDraft(
+                      rawText,
+                      validationCorpus,
+                      check.reason,
+                    ),
+                  };
             }
 
             const primaryMissing =
@@ -869,10 +889,17 @@ export function ReviewScreen({
 
       const isFragment = candidate.split(/\s+/).filter(Boolean).length < 5;
       if (!validation.valid || isFragment) {
+        const blockedNote = !validation.valid
+          ? describeBlockedDraft(candidate, validationCorpus, validation.reason)
+          : null;
+        if (!validation.valid) {
+          trackEvent('guardrail_blocked', { reason: validation.reason ?? 'number' });
+        }
         setRewriteNotices((prev) => ({
           ...prev,
-          [bullet.id]:
-            'Kept your bullet — the rewrite did not pass our accuracy check.',
+          [bullet.id]: blockedNote
+            ? `Kept your bullet. ${blockedNote}`
+            : 'Kept your bullet — the rewrite did not pass our accuracy check.',
         }));
         return;
       }
@@ -981,6 +1008,38 @@ export function ReviewScreen({
     bullet: b,
     composed: composeBulletParts(b, project.hiddenNames),
   }));
+
+  // Live checks on the bullets as they stand now (including the user's own
+  // edits), so the guardrail is visible rather than running silently.
+  const liveCorpus = buildAllMaskedAnswersText(project.elements, project.hiddenNames, [
+    project.projectTitle,
+    project.roleAtTime,
+    project.pastedNotes,
+    ...hiddenNameLabels,
+  ]);
+  const numberSources = [
+    ...ELEMENT_DEFINITIONS.map((def) => ({
+      label: def.label,
+      text: getCombinedElementAnswer(project.elements[def.key]),
+    })),
+    { label: 'original notes', text: project.pastedNotes },
+  ];
+  const checkedBullets = composedActiveBullets
+    .map(({ composed }, i) => ({ index: i + 1, text: composed.plainText }))
+    .filter((b) => b.text.trim().length > 0);
+  const numberIssues = checkedBullets
+    .map((b) => ({ ...b, nums: findUnfoundedNumbers(b.text, liveCorpus) }))
+    .filter((b) => b.nums.length > 0);
+  const roleIssues = checkedBullets
+    .map((b) => ({ ...b, word: findUnfoundedLeadershipWord(b.text, liveCorpus) }))
+    .filter((b) => b.word);
+  const nameIssues = checkedBullets.filter((b) =>
+    containsOriginalHiddenName(b.text, project.hiddenNames),
+  );
+  const hiddenNameCount = project.hiddenNames.filter((r) => r.original.trim()).length;
+  const blockedDraftCount = activeBullets.filter(
+    (b) => b.guardNote && b.source === 'fallback' && !b.userEdited,
+  ).length;
 
   const approvedCopyBullets = composedActiveBullets
     .filter((item) => item.composed.hasContent)
@@ -1197,6 +1256,68 @@ export function ReviewScreen({
               {isGeneratingBullets ? 3 : activeBullets.length} of 3 bullets
             </span>
           </div>
+
+          {!isGeneratingBullets && checkedBullets.length > 0 && (
+            <div
+              aria-label="Accuracy checks"
+              className="rounded-[12px] border border-[#EADFE3] bg-white px-4 py-3"
+            >
+              <p className="flex items-center gap-1.5 text-xs font-medium text-[#2A1A24]">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#5B2147]" aria-hidden="true" />
+                Checked against your answers
+              </p>
+              <ul className="mt-2 grid gap-1.5 text-xs leading-relaxed text-[#3D2C36] sm:grid-cols-2">
+                <li className="flex items-start gap-1.5">
+                  {numberIssues.length === 0 ? (
+                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#3F6212]" aria-hidden="true" />
+                  ) : (
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8A5A12]" aria-hidden="true" />
+                  )}
+                  <span>
+                    {numberIssues.length === 0
+                      ? 'Every number is one you gave'
+                      : `Bullet ${numberIssues[0].index} has ${numberIssues[0].nums[0]}, which isn’t in your answers. Fine if it’s right; add it to your story so it’s on record.`}
+                  </span>
+                </li>
+                <li className="flex items-start gap-1.5">
+                  {roleIssues.length === 0 ? (
+                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#3F6212]" aria-hidden="true" />
+                  ) : (
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8A5A12]" aria-hidden="true" />
+                  )}
+                  <span>
+                    {roleIssues.length === 0
+                      ? 'Your role isn’t upgraded'
+                      : `Bullet ${roleIssues[0].index} says “${roleIssues[0].word}”, which you didn’t say.`}
+                  </span>
+                </li>
+                {hiddenNameCount > 0 && (
+                  <li className="flex items-start gap-1.5">
+                    {nameIssues.length === 0 ? (
+                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#3F6212]" aria-hidden="true" />
+                    ) : (
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8A5A12]" aria-hidden="true" />
+                    )}
+                    <span>
+                      {nameIssues.length === 0
+                        ? `${hiddenNameCount === 1 ? '1 name' : `${hiddenNameCount} names`} hidden before anything was sent`
+                        : `Bullet ${nameIssues[0].index} shows a name you asked to hide.`}
+                    </span>
+                  </li>
+                )}
+                {blockedDraftCount > 0 && (
+                  <li className="flex items-start gap-1.5">
+                    <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#5B2147]" aria-hidden="true" />
+                    <span>
+                      {blockedDraftCount === 1
+                        ? '1 AI draft blocked for adding something you didn’t say'
+                        : `${blockedDraftCount} AI drafts blocked for adding things you didn’t say`}
+                    </span>
+                  </li>
+                )}
+              </ul>
+            </div>
+          )}
 
           {staleElementKey && !isGeneratingBullets && (
             <div
@@ -1508,6 +1629,41 @@ export function ReviewScreen({
                         Write this bullet using the answers below
                       </div>
                     )}
+
+                    {composed.hasContent && !isEditingInline && !isRewriting && (() => {
+                      const traced = traceBulletNumbers(composed.plainText, numberSources);
+                      const builtFrom = meta.sourceKeys
+                        .filter(
+                          (key) =>
+                            normalizeStatus(project.elements[key].status) !== 'missing',
+                        )
+                        .map((key) => ELEMENT_MAP[key].label);
+                      if (traced.length === 0 && builtFrom.length === 0) return null;
+                      return (
+                        <p className="mt-1.5 text-xs leading-relaxed text-[#6B5560]">
+                          {builtFrom.length > 0 && (
+                            <>Built from your answers: {builtFrom.join(' · ')}</>
+                          )}
+                          {traced.map((t) => (
+                            <span key={t.label}>
+                              {builtFrom.length > 0 || traced[0] !== t ? '. ' : ''}
+                              {t.numbers.join(' and ')}{' '}
+                              {t.numbers.length > 1 ? 'are' : 'is'} from your{' '}
+                              {t.label === 'original notes' ? 'original notes' : `${t.label} answer`}
+                            </span>
+                          ))}
+                        </p>
+                      );
+                    })()}
+
+                    {bullet.guardNote &&
+                      bullet.source === 'fallback' &&
+                      !bullet.userEdited && (
+                        <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-relaxed text-[#5B2147]">
+                          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span>{bullet.guardNote}</span>
+                        </p>
+                      )}
 
                     {bullet.type === 'result' &&
                       normalizeStatus(project.elements.result.status) ===

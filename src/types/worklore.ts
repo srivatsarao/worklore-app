@@ -102,6 +102,8 @@ export interface ResumeBullet {
   hasEstimate: boolean;
   acceptedBullet?: string | null;
   acceptedSources?: string[];
+  /** Shown when the guardrail blocked an AI draft for this bullet. */
+  guardNote?: string | null;
 }
 
 export interface WorkloreProject {

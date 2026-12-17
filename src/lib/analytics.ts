@@ -81,6 +81,9 @@ export interface AnalyticsEventMap {
     saved_projects: number;
   };
   interview_answers_tapped: undefined;
+  guardrail_blocked: {
+    reason: 'number' | 'hidden_name' | 'leadership' | 'first_person';
+  };
   interview_answers_generated: {
     count: number;
     rejected: number;

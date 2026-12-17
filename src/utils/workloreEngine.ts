@@ -558,6 +558,7 @@ export function normalizeBullet(
     acceptedSources: Array.isArray(raw.acceptedSources)
       ? raw.acceptedSources
       : undefined,
+    guardNote: typeof raw.guardNote === 'string' ? raw.guardNote : null,
   };
 }
 
@@ -1084,6 +1085,79 @@ export function validateInterviewAnswer(
     return { valid: false, reason: 'leadership' };
   }
   return { valid: true };
+}
+
+/** Numbers in a draft that don't appear anywhere in the user's answers. */
+export function findUnfoundedNumbers(text: string, allAnswersText: string): string[] {
+  const allowed = new Set(extractNormalizedNumbers(allAnswersText));
+  const normalized = text.replace(/(?<=\d),(?=\d{3}\b)/g, '');
+  const found: string[] = [];
+  const regex = /\d+(?:\.\d+)?%?/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(normalized)) !== null) {
+    const bare = match[0].replace('%', '');
+    if (!allowed.has(bare) && !found.includes(match[0])) found.push(match[0]);
+  }
+  return found;
+}
+
+/** The leadership word a draft used without the user saying it, if any. */
+export function findUnfoundedLeadershipWord(
+  text: string,
+  allAnswersText: string,
+): string | null {
+  if (!containsUnfoundedLeadershipVerb(text, allAnswersText)) return null;
+  const match = text.match(
+    /\b(led|leading|lead|managed|managing|headed|directed|spearheaded|oversaw|overseeing)\b/i,
+  );
+  return match ? match[1].toLowerCase() : 'led';
+}
+
+/**
+ * Plain-language note for a draft the guardrail blocked, so the check is
+ * visible to the user instead of silently swapping in a safer bullet.
+ */
+export function describeBlockedDraft(
+  draft: string,
+  allAnswersText: string,
+  reason: 'number' | 'hidden_name' | 'leadership' | 'first_person' | undefined,
+): string | null {
+  if (reason === 'number') {
+    const nums = findUnfoundedNumbers(draft, allAnswersText);
+    const shown = nums.slice(0, 2).map((n) => `“${n}”`).join(' and ');
+    return shown
+      ? `Blocked an AI draft that said ${shown}. You never gave ${nums.length > 1 ? 'those numbers' : 'that number'}.`
+      : 'Blocked an AI draft with a number you never gave.';
+  }
+  if (reason === 'leadership') {
+    const word = findUnfoundedLeadershipWord(draft, allAnswersText) ?? 'led';
+    return `Blocked an AI draft that said you “${word}” it. You didn’t say that.`;
+  }
+  if (reason === 'hidden_name') {
+    return 'Blocked an AI draft that used a name you asked to hide.';
+  }
+  return null;
+}
+
+/**
+ * For each number in a bullet, the story part it came from, so the bullet can
+ * show its receipts ("150 and 40 are from your Result answer").
+ */
+export function traceBulletNumbers(
+  text: string,
+  sources: Array<{ label: string; text: string }>,
+): Array<{ label: string; numbers: string[] }> {
+  const normalized = text.replace(/(?<=\d),(?=\d{3}\b)/g, '');
+  const nums = Array.from(new Set(normalized.match(/\d+(?:\.\d+)?/g) ?? []));
+  const grouped = new Map<string, string[]>();
+  for (const num of nums) {
+    const source = sources.find((s) =>
+      extractNormalizedNumbers(s.text).includes(num),
+    );
+    if (!source) continue;
+    grouped.set(source.label, [...(grouped.get(source.label) ?? []), num]);
+  }
+  return Array.from(grouped.entries()).map(([label, numbers]) => ({ label, numbers }));
 }
 
 const VERB_MATCHERS: Array<{ verb: string; regex: RegExp; isLeadership?: boolean }> = [
