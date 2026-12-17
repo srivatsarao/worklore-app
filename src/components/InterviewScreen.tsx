@@ -46,6 +46,10 @@ import { MaskedText } from './MaskedText';
 import { StatusIndicator } from './StatusIndicator';
 
 const TOUR_SEEN_KEY = 'tour_seen';
+// Said after "Not sure", so the way out (asking someone) is seen at the
+// moment of doubt, not hidden in a hover hint.
+const NOT_SURE_ACK =
+  "No problem, we'll leave it open. You can ask someone who was there from your review screen.";
 
 type ChipKey = 'not_sure' | 'rough' | 'skip';
 
@@ -842,20 +846,28 @@ export function InterviewScreen({
         nextIndex = findNextIndex(activeIndex);
         if (nextIndex < ELEMENT_DEFINITIONS.length) {
           const nextDef = ELEMENT_DEFINITIONS[nextIndex];
-          const transitionPrefix =
-            followUpText && data.move_on
+          const transitionPrefix = skippedOrNotSure
+            ? NOT_SURE_ACK
+            : followUpText && data.move_on
               ? followUpText
               : resolvedStatus === 'covered' || resolvedStatus === 'rough'
                 ? "That's useful."
-                : skippedOrNotSure
-                  ? "That's completely fine — we'll leave this open for now."
-                  : 'Got it.';
+                : 'Got it.';
           newMessages.push({
             id: makeId('msg'),
             sender: 'interviewer',
             elementKey: nextDef.key,
             text: `${transitionPrefix} ${nextDef.question}`,
             kind: 'question',
+            timestamp: Date.now() + 1,
+          });
+        } else if (skippedOrNotSure) {
+          newMessages.push({
+            id: makeId('msg'),
+            sender: 'interviewer',
+            elementKey: def.key,
+            text: NOT_SURE_ACK,
+            kind: 'ack',
             timestamp: Date.now() + 1,
           });
         } else if (followUpText) {
@@ -1089,9 +1101,7 @@ export function InterviewScreen({
     // "Skip" (or fallback for "Not sure")
     const nextIndex = findNextIndex(activeIndex);
     const ackText =
-      chipKey === 'not_sure'
-        ? "That's completely fine — we'll leave this open for now."
-        : 'Skipped for now — no problem.';
+      chipKey === 'not_sure' ? NOT_SURE_ACK : 'Skipped for now — no problem.';
 
     const nextMessages: ChatMessage[] = [];
     if (chipKey === 'skip') {
