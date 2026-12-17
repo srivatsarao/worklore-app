@@ -204,18 +204,19 @@ export const GENERATE_BULLETS_RESPONSE_SCHEMA = {
   required: ['bullets'],
 };
 
-export const INTERVIEW_ANSWERS_SYSTEM_INSTRUCTION = `You turn one past project into 3 spoken job-interview answers, using only the user's own words: their project answers and, if given, their original resume line.
+export const INTERVIEW_ANSWERS_SYSTEM_INSTRUCTION = `You turn one past project into 3 spoken job-interview answers in STAR form, using only the user's own words: their project answers and, if given, their original resume line.
 
 Rules for every answer:
-- Pick 3 common interview questions this project can honestly answer, such as "Tell me about a project you're proud of", "Tell me about a decision you made and how you made it", "Tell me about a time you worked with others to fix a problem". Choose questions that the covered parts support; never pick a question that needs a part marked missing.
-- Write each answer in the first person ("I"), as the user would say it out loud: plain, specific, 80 to 140 words, in this order: the situation, what the user was responsible for, what they did and why, and the result.
-- Use ONLY facts, numbers, tools and names from the user's answers and original resume line. Never invent, add, round or estimate a number. Keep "about" or "roughly" when the user said it.
+- Pick 3 different interview questions this project can honestly answer, such as "Tell me about a project you're proud of", "Tell me about a decision you made and how you made it", "Tell me about a time you worked with others to fix a problem". Choose questions the covered parts support; never pick a question that needs a part marked missing. Give each question a different focus so the 3 answers don't retell the same story the same way.
+- Each answer has exactly 4 parts, in order: Situation, Task, Action, Result. Each part is 1 to 3 short sentences in the first person ("I"), as the user would say it out loud. Plain and specific.
+- For each part, set "source" to the ONE user answer it mainly comes from: goal, problem, role, decisions, what_you_did, result, or notes (the original resume line).
+- Use ONLY facts, numbers, tools and names from the user's answers and original resume line. Never invent, add, round or estimate a number. Keep "about" or "roughly" when the user said it. Never add a reason, benefit or feeling the user didn't state.
 - Never upgrade the user's role: do NOT say "led", "managed", "headed", "directed", "spearheaded" or "oversaw" unless the user used that word or a clear equivalent.
-- If the result is missing, end after what the user did and say plainly that they didn't measure the outcome. Never make one up.
+- If the result is missing, the Result part says plainly that they didn't measure the outcome, with source "result". Never make one up.
 - When a hidden-name label is given (e.g. "a retail bank"), use the label; never guess the real name.
 - No buzzwords, no filler, no closing line about what the user learned unless they said it.
 
-Reply only as JSON: { "answers": [ { "question": "...", "answer": "...", "sources": ["goal", "role", "decisions", "what_you_did", "result"] } ] } with exactly 3 items.`;
+Reply only as JSON: { "answers": [ { "question": "...", "parts": [ { "label": "Situation", "text": "...", "source": "problem" }, { "label": "Task", ... }, { "label": "Action", ... }, { "label": "Result", ... } ] } ] } with exactly 3 answers.`;
 
 export const INTERVIEW_ANSWERS_RESPONSE_SCHEMA = {
   type: Type.OBJECT,
@@ -229,18 +230,30 @@ export const INTERVIEW_ANSWERS_RESPONSE_SCHEMA = {
             type: Type.STRING,
             description: 'A common interview question this project can honestly answer.',
           },
-          answer: {
-            type: Type.STRING,
-            description:
-              'First-person spoken answer, 80 to 140 words, using only facts and numbers from the user answers.',
-          },
-          sources: {
+          parts: {
             type: Type.ARRAY,
-            items: { type: Type.STRING },
-            description: 'Element keys used, e.g. goal, role, decisions, what_you_did, result.',
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                label: {
+                  type: Type.STRING,
+                  enum: ['Situation', 'Task', 'Action', 'Result'],
+                },
+                text: {
+                  type: Type.STRING,
+                  description: '1 to 3 first-person sentences using only facts from the user answers.',
+                },
+                source: {
+                  type: Type.STRING,
+                  enum: ['goal', 'problem', 'role', 'decisions', 'what_you_did', 'result', 'notes'],
+                },
+              },
+              required: ['label', 'text', 'source'],
+            },
+            description: 'Exactly four parts in order: Situation, Task, Action, Result.',
           },
         },
-        required: ['question', 'answer', 'sources'],
+        required: ['question', 'parts'],
       },
       description: 'Exactly three interview answers.',
     },

@@ -4,10 +4,17 @@ import { trackEvent } from '../lib/analytics';
 import { HiddenNameRule } from '../types/worklore';
 import { validateInterviewAnswer } from '../utils/workloreEngine';
 
+interface InterviewAnswerPart {
+  label: string;
+  text: string;
+  source: string;
+}
+
 interface InterviewAnswerItem {
   question: string;
   answer: string;
   sources: string[];
+  parts?: InterviewAnswerPart[];
 }
 
 interface InterviewAnswersProps {
@@ -18,14 +25,16 @@ interface InterviewAnswersProps {
   disabled?: boolean;
 }
 
-const SOURCE_LABELS: Record<string, string> = {
-  goal: 'Goal',
-  problem: 'Problem',
-  role: 'Your role',
-  decisions: 'Decisions',
-  what_you_did: 'What you did',
-  actions: 'What you did',
-  result: 'Result',
+// How a part's source reads after "from"
+const SOURCE_PHRASES: Record<string, string> = {
+  goal: 'your goal',
+  problem: 'the problem',
+  role: 'your role',
+  decisions: 'your decisions',
+  what_you_did: 'what you did',
+  actions: 'what you did',
+  result: 'the result',
+  notes: 'your notes',
 };
 
 type Phase = 'idle' | 'loading' | 'done' | 'error';
@@ -94,6 +103,9 @@ export function InterviewAnswers({
           question: mask(item.question),
           answer: mask(item.answer),
           sources: item.sources,
+          parts: Array.isArray(item.parts)
+            ? item.parts.map((part) => ({ ...part, text: mask(part.text) }))
+            : undefined,
         })),
       );
       setRejected(droppedCount);
@@ -189,20 +201,30 @@ export function InterviewAnswers({
               <h4 className="mt-1 font-display text-lg leading-snug text-[#2A1A24]">
                 {item.question}
               </h4>
-              <p className="mt-2 whitespace-pre-line text-[15px] leading-relaxed text-[#2A1A24]">
-                {item.answer}
-              </p>
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                {item.sources.length > 0 ? (
-                  <p className="text-xs text-[#6B5560]">
-                    From:{' '}
-                    {Array.from(
-                      new Set(item.sources.map((s) => SOURCE_LABELS[s] ?? s)),
-                    ).join(' · ')}
-                  </p>
-                ) : (
-                  <span />
-                )}
+              {item.parts && item.parts.length > 0 ? (
+                <dl className="mt-3 space-y-3">
+                  {item.parts.map((part) => (
+                    <div key={part.label}>
+                      <dt className="flex flex-wrap items-baseline gap-x-2 text-xs">
+                        <span className="font-medium text-[#5B2147]">{part.label}</span>
+                        {SOURCE_PHRASES[part.source] && (
+                          <span className="text-[#6B5560]">
+                            from {SOURCE_PHRASES[part.source]}
+                          </span>
+                        )}
+                      </dt>
+                      <dd className="mt-0.5 text-[15px] leading-relaxed text-[#2A1A24]">
+                        {part.text}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                <p className="mt-2 whitespace-pre-line text-[15px] leading-relaxed text-[#2A1A24]">
+                  {item.answer}
+                </p>
+              )}
+              <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => copyAnswer(index)}

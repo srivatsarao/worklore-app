@@ -35,11 +35,20 @@ interface InterviewAnswersRequestBody {
   statuses?: Partial<Record<AnswerKey, string>>;
 }
 
+export interface InterviewAnswerPart {
+  label: 'Situation' | 'Task' | 'Action' | 'Result';
+  text: string;
+  source: string;
+}
+
 export interface InterviewAnswerItem {
   question: string;
   answer: string;
   sources: string[];
+  parts: InterviewAnswerPart[];
 }
+
+const STAR_LABELS: InterviewAnswerPart['label'][] = ['Situation', 'Task', 'Action', 'Result'];
 
 export default async function handler(
   req: SecurityRequest,
@@ -137,7 +146,9 @@ export default async function handler(
       return;
     }
 
-    const parsed = JSON.parse(rawText) as { answers?: Partial<InterviewAnswerItem>[] };
+    const parsed = JSON.parse(rawText) as {
+      answers?: Array<{ question?: unknown; parts?: Array<Partial<InterviewAnswerPart>> }>;
+    };
     if (!Array.isArray(parsed.answers)) {
       console.error('[api/interview-answers] Invalid JSON from Gemini');
       res.status(502).json({ error: 'AI unavailable' });
@@ -146,14 +157,24 @@ export default async function handler(
 
     const normalized: InterviewAnswerItem[] = parsed.answers
       .slice(0, 3)
-      .map((item) => ({
-        question: typeof item?.question === 'string' ? item.question.trim() : '',
-        answer: typeof item?.answer === 'string' ? item.answer.trim() : '',
-        sources: Array.isArray(item?.sources)
-          ? item.sources.filter((s): s is string => typeof s === 'string')
-          : [],
-      }))
-      .filter((item) => item.question && item.answer);
+      .map((item) => {
+        const rawParts = Array.isArray(item?.parts) ? item.parts : [];
+        const parts: InterviewAnswerPart[] = STAR_LABELS.map((label) => {
+          const match = rawParts.find((p) => p && p.label === label);
+          return {
+            label,
+            text: typeof match?.text === 'string' ? match.text.trim() : '',
+            source: typeof match?.source === 'string' ? match.source.trim() : '',
+          };
+        }).filter((p) => p.text);
+        return {
+          question: typeof item?.question === 'string' ? item.question.trim() : '',
+          answer: parts.map((p) => p.text).join(' '),
+          sources: Array.from(new Set(parts.map((p) => p.source).filter(Boolean))),
+          parts,
+        };
+      })
+      .filter((item) => item.question && item.parts.length >= 3);
 
     res.status(200).json({ answers: normalized });
   } catch (err) {
