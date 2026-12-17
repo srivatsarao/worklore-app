@@ -1478,7 +1478,8 @@ export function ReviewScreen({
               const isFallbackEmpty =
                 bullet.source === 'fallback' && !composed.hasContent;
               const isSourcesOpen =
-                expandedSources[bullet.id] ?? isFallbackEmpty;
+                // Open by default: every bullet shows the answers it came from
+                expandedSources[bullet.id] ?? true;
 
               const verbOptions = Array.from(
                 new Set([
@@ -1681,15 +1682,19 @@ export function ReviewScreen({
                             normalizeStatus(project.elements[key].status) !== 'missing',
                         )
                         .map((key) => ELEMENT_MAP[key].label);
-                      if (traced.length === 0 && builtFrom.length === 0) return null;
+                      if (traced.length === 0 && (builtFrom.length === 0 || isSourcesOpen)) {
+                        return null;
+                      }
                       return (
                         <p className="mt-1.5 text-xs leading-relaxed text-[#6B5560]">
-                          {builtFrom.length > 0 && (
+                          {builtFrom.length > 0 && !isSourcesOpen && (
                             <>Built from your answers: {builtFrom.join(' · ')}</>
                           )}
                           {traced.map((t) => (
                             <span key={t.label}>
-                              {builtFrom.length > 0 || traced[0] !== t ? '. ' : ''}
+                              {(builtFrom.length > 0 && !isSourcesOpen) || traced[0] !== t
+                                ? '. '
+                                : ''}
                               {t.numbers.join(' and ')}{' '}
                               {t.numbers.length > 1 ? 'are' : 'is'} from your{' '}
                               {t.label === 'original notes' ? 'original notes' : `${t.label} answer`}
