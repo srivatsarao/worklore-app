@@ -29,6 +29,7 @@ import {
   ELEMENT_MAP,
   evaluateElementStatus,
   getCombinedElementAnswer,
+  getFollowUpLimit,
   getStorySummaryStats,
   hasEstimateWording,
   hasResultMetricOrBeforeAfter,
@@ -110,6 +111,7 @@ export function InterviewScreen({
   const [focusedChip, setFocusedChip] = useState<ChipKey | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
   const [tourStep, setTourStep] = useState<TourStep>(1);
+  const [tourSteps, setTourSteps] = useState<TourStep[]>([1, 2, 3]);
   const [composerHeight, setComposerHeight] = useState(112);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
   const [scrollRequestId, setScrollRequestId] = useState(0);
@@ -426,13 +428,14 @@ export function InterviewScreen({
     return () => window.clearTimeout(timer);
   }, [recoveredNotice]);
 
-  // Auto-open the 3-step tour once on first visit after the first question appears
+  // Auto-open the tour once, after the first answer lands (never over the
+  // answer box on question 1). The chips already explain how to answer, so
+  // this run only points at the story panel that just filled in.
   useEffect(() => {
     if (tourAutoCheckedRef.current) return;
-    const hasFirstQuestion = project.messages.some(
-      (m) => m.sender === 'interviewer',
-    );
-    if (!hasFirstQuestion) return;
+    if (isThinking) return;
+    const hasFirstAnswer = project.messages.some((m) => m.sender === 'user');
+    if (!hasFirstAnswer) return;
     tourAutoCheckedRef.current = true;
 
     try {
@@ -444,11 +447,12 @@ export function InterviewScreen({
       // Continue if storage is restricted
     }
 
-    setTourStep(1);
+    setTourSteps([3]);
+    setTourStep(3);
     setTourOpen(true);
     trackEvent('tour_started');
-    trackEvent('tour_step_viewed', { step: 1 });
-  }, [project.messages]);
+    trackEvent('tour_step_viewed', { step: 3 });
+  }, [project.messages, isThinking]);
 
   const getTourTargetElement = useCallback((step: TourStep): HTMLElement | null => {
     if (step === 1) {
@@ -471,6 +475,7 @@ export function InterviewScreen({
       // Ignore
     }
     setMobilePanelOpen(false);
+    setTourSteps([1, 2, 3]);
     setTourStep(1);
     setTourOpen(true);
     trackEvent('tour_started');
@@ -478,8 +483,9 @@ export function InterviewScreen({
   };
 
   const handleTourNext = () => {
-    if (tourStep < 3) {
-      const next = (tourStep + 1) as TourStep;
+    const position = tourSteps.indexOf(tourStep);
+    if (position >= 0 && position < tourSteps.length - 1) {
+      const next = tourSteps[position + 1];
       setTourStep(next);
       trackEvent('tour_step_viewed', { step: next });
       return;
@@ -582,7 +588,7 @@ export function InterviewScreen({
     const needsMoreWords =
       words < 10 && !(isEstimateFlagged && words >= 4 && !shouldCheckResultMetric);
 
-    const canFollowUp = prevEl.followUpCount < 2;
+    const canFollowUp = prevEl.followUpCount < getFollowUpLimit(def.key);
 
     if (canFollowUp && (shouldCheckResultMetric || needsMoreWords)) {
       let followUpText = MEMORY_NUDGE_PROMPT;
@@ -670,6 +676,8 @@ export function InterviewScreen({
     if (nextIndex >= ELEMENT_DEFINITIONS.length) {
       trackEvent('record_completed', {
         story_strength: getStorySummaryStats(updatedElements).coveredOrEstimateCount,
+        questions_asked: project.messages.filter((m) => m.sender === 'interviewer')
+          .length,
       });
     }
 
@@ -761,6 +769,7 @@ export function InterviewScreen({
           ).slice(0, 2000),
           previousStatus: normalizeStatus(prevEl.status),
           followUpCount: prevEl.followUpCount,
+          maxFollowUps: getFollowUpLimit(def.key),
           earlierAnswers,
         }),
       });
@@ -809,7 +818,7 @@ export function InterviewScreen({
           ? data.follow_up.trim()
           : null;
 
-      const canAskFollowUp = prevEl.followUpCount < 2;
+      const canAskFollowUp = prevEl.followUpCount < getFollowUpLimit(def.key);
       const shouldAskFollowUp =
         !data.move_on && Boolean(followUpText) && canAskFollowUp;
 
@@ -889,6 +898,8 @@ export function InterviewScreen({
       if (nextIndex >= ELEMENT_DEFINITIONS.length) {
         trackEvent('record_completed', {
           story_strength: getStorySummaryStats(updatedElements).coveredOrEstimateCount,
+          questions_asked: project.messages.filter((m) => m.sender === 'interviewer')
+            .length,
         });
       }
 
@@ -1134,6 +1145,8 @@ export function InterviewScreen({
     if (nextIndex >= ELEMENT_DEFINITIONS.length) {
       trackEvent('record_completed', {
         story_strength: getStorySummaryStats(updatedElements).coveredOrEstimateCount,
+        questions_asked: project.messages.filter((m) => m.sender === 'interviewer')
+          .length,
       });
     }
 
@@ -1719,6 +1732,7 @@ export function InterviewScreen({
       <InterviewTour
         open={tourOpen}
         step={tourStep}
+        steps={tourSteps}
         getTargetElement={getTourTargetElement}
         onNext={handleTourNext}
         onSkip={handleTourSkip}

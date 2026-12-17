@@ -272,6 +272,11 @@ export default function App() {
     if (!hasExistingInterview) {
       persistInterviewScrollY(null);
       trackEvent('interview_started');
+      // Retention signal: a signed-in user starting another project
+      const otherSaved = experiences.filter((e) => e.id !== project.cloudId).length;
+      if (user && otherSaved >= 1) {
+        trackEvent('second_project_started', { saved_projects: otherSaved });
+      }
     }
 
     updateProject((prev) => {
@@ -302,6 +307,8 @@ export default function App() {
         trackEvent('record_completed', {
           story_strength: getStorySummaryStats(current.elements)
             .coveredOrEstimateCount,
+          questions_asked: current.messages.filter((m) => m.sender === 'interviewer')
+            .length,
         });
       }
     }

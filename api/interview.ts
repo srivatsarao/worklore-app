@@ -33,6 +33,7 @@ interface InterviewRequestBody {
   combinedAnswer?: string;
   previousStatus?: string;
   followUpCount?: number;
+  maxFollowUps?: number;
   earlierAnswers?: EarlierAnswerPayload[];
 }
 
@@ -107,6 +108,12 @@ export default async function handler(
       ? body.followUpCount
       : 0;
 
+  // Per-part follow-up budget from the client (stopping rule), clamped to 0..2
+  const maxFollowUps =
+    typeof body.maxFollowUps === 'number' && Number.isFinite(body.maxFollowUps)
+      ? Math.max(0, Math.min(2, Math.floor(body.maxFollowUps)))
+      : 2;
+
   const earlierContext = Array.isArray(body.earlierAnswers)
     ? body.earlierAnswers
         .filter((item) => item && typeof item.answer === 'string' && item.answer.trim())
@@ -123,7 +130,10 @@ export default async function handler(
     `Project: ${(body.projectTitle ?? '').slice(0, 120)}`,
     `Role at the time: ${(body.roleAtTime ?? '').slice(0, 100)}`,
     `Current story element: ${body.currentElementLabel} (previous status: ${body.previousStatus ?? 'missing'})`,
-    `Follow-ups already asked for this element: ${followUpCount} of 2 maximum`,
+    `Follow-ups already asked for this element: ${followUpCount} of ${maxFollowUps} maximum`,
+    followUpCount >= maxFollowUps
+      ? 'No follow-ups left for this element: set move_on to true and follow_up to null.'
+      : '',
     `Constraint: Any follow-up must stay strictly on "${body.currentElementLabel}" — never ask about another element. If "${body.currentElementLabel}" is already clear or covered, set move_on to true and follow_up to null.`,
     statusRuleLine,
     `Question asked: ${body.questionAsked}`,
@@ -202,8 +212,8 @@ export default async function handler(
         reasonText,
       );
 
-    // Enforce maximum 2 follow-ups per element and move on if reason indicates clear/covered
-    const reachedMaxFollowUps = followUpCount >= 2;
+    // Enforce the per-element follow-up budget and move on if reason indicates clear/covered
+    const reachedMaxFollowUps = followUpCount >= maxFollowUps;
     const moveOn =
       reachedMaxFollowUps || reasonIndicatesClearOrCovered
         ? true

@@ -47,6 +47,7 @@ export interface AnalyticsEventMap {
   };
   record_completed: {
     story_strength: number;
+    questions_asked?: number;
   };
   bullets_generated: undefined;
   bullet_edited: undefined;
@@ -76,6 +77,20 @@ export interface AnalyticsEventMap {
     step: 1 | 2 | 3;
   };
   tour_completed: undefined;
+  second_project_started: {
+    saved_projects: number;
+  };
+  interview_answers_tapped: undefined;
+  interview_answers_generated: {
+    count: number;
+    rejected: number;
+  };
+  interview_answers_failed: {
+    reason: 'timeout' | 'rate_limit' | 'error' | 'all_rejected';
+  };
+  interview_answer_copied: {
+    index: number;
+  };
 }
 
 export function initAnalytics(): void {

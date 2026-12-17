@@ -58,6 +58,7 @@ import {
 } from '../utils/workloreEngine';
 import { MaskedText } from './MaskedText';
 import { StatusIndicator } from './StatusIndicator';
+import { InterviewAnswers } from './InterviewAnswers';
 
 interface ReviewScreenProps {
   project: WorkloreProject;
@@ -254,6 +255,33 @@ export function ReviewScreen({
 
     return { mask, maskedPayloadAnswers, statuses };
   }, [project.elements, project.hiddenNames]);
+
+  const buildInterviewAnswersRequest = useCallback(() => {
+    const { mask, maskedPayloadAnswers, statuses } = buildMaskedAnswersPayload();
+    const corpus = buildAllMaskedAnswersText(project.elements, project.hiddenNames, [
+      project.projectTitle,
+      project.roleAtTime,
+      project.pastedNotes,
+      ...hiddenNameLabels,
+    ]);
+    const body = JSON.stringify({
+      projectTitle: mask(project.projectTitle).slice(0, 300),
+      roleAtTime: mask(project.roleAtTime).slice(0, 300),
+      pastedNotes: mask(project.pastedNotes).slice(0, 1000),
+      hiddenNameLabels,
+      answers: maskedPayloadAnswers,
+      statuses,
+    });
+    return { body, corpus };
+  }, [
+    buildMaskedAnswersPayload,
+    hiddenNameLabels,
+    project.elements,
+    project.hiddenNames,
+    project.pastedNotes,
+    project.projectTitle,
+    project.roleAtTime,
+  ]);
 
   const classifyFallbackReason = (
     err: unknown,
@@ -1784,6 +1812,15 @@ export function ReviewScreen({
               <span>Rebuild another project</span>
             </button>
           </div>
+
+          {hasAnyAnswer && (
+            <InterviewAnswers
+              buildRequest={buildInterviewAnswersRequest}
+              mask={(text) => buildMaskedAnswersPayload().mask(text)}
+              hiddenNames={project.hiddenNames}
+              disabled={isGeneratingBullets}
+            />
+          )}
         </section>
 
         {/* Right/Secondary: Project Story Card (5 cols) */}

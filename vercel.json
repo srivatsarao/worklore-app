@@ -6,7 +6,8 @@
   "functions": {
     "api/generate-bullets.ts": { "maxDuration": 30 },
     "api/suggest-bullet.ts": { "maxDuration": 30 },
-    "api/interview.ts": { "maxDuration": 15 }
+    "api/interview.ts": { "maxDuration": 15 },
+    "api/interview-answers.ts": { "maxDuration": 30 }
   },
   "rewrites": [
     { "source": "/ingest/static/:path(.*)", "destination": "https://eu-assets.i.posthog.com/static/:path" },

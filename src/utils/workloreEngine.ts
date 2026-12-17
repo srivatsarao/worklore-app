@@ -69,6 +69,25 @@ export const ELEMENT_DEFINITIONS: ElementDefinition[] = [
   },
 ];
 
+/**
+ * Stopping rule: how many follow-ups each part may get.
+ * Bullets are built from role, decisions, what you did and result, so those
+ * get one follow-up (result gets two, because recovering the number is the
+ * point). Goal and problem are context only: one answer each, no probing.
+ */
+export const FOLLOW_UP_LIMITS: Record<ElementKey, number> = {
+  goal: 0,
+  problem: 0,
+  role: 1,
+  decisions: 1,
+  actions: 1,
+  result: 2,
+};
+
+export function getFollowUpLimit(key: ElementKey): number {
+  return FOLLOW_UP_LIMITS[key] ?? 1;
+}
+
 export const ELEMENT_MAP: Record<ElementKey, ElementDefinition> =
   ELEMENT_DEFINITIONS.reduce(
     (acc, def) => {
@@ -1037,6 +1056,32 @@ export function validateAiBullet(
   }
   if (containsFirstPersonI(cleaned)) {
     return { valid: false, reason: 'first_person' };
+  }
+  return { valid: true };
+}
+
+/**
+ * Same no-invention rules as bullets, for spoken interview answers.
+ * First person is allowed here ("I built…"), everything else is not:
+ * no number the user didn't give, no hidden name, no upgraded role.
+ */
+export function validateInterviewAnswer(
+  answerText: string,
+  allAnswersText: string,
+  hiddenNames: HiddenNameRule[],
+): { valid: boolean; reason?: 'number' | 'hidden_name' | 'leadership' | 'too_short' } {
+  const cleaned = answerText.trim();
+  if (cleaned.split(/\s+/).filter(Boolean).length < 20) {
+    return { valid: false, reason: 'too_short' };
+  }
+  if (!allNumbersExistInAnswers(cleaned, allAnswersText)) {
+    return { valid: false, reason: 'number' };
+  }
+  if (containsOriginalHiddenName(cleaned, hiddenNames)) {
+    return { valid: false, reason: 'hidden_name' };
+  }
+  if (containsUnfoundedLeadershipVerb(cleaned, allAnswersText)) {
+    return { valid: false, reason: 'leadership' };
   }
   return { valid: true };
 }

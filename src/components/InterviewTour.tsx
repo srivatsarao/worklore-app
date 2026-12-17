@@ -34,6 +34,8 @@ interface RectBox {
 interface InterviewTourProps {
   open: boolean;
   step: TourStep;
+  /** Steps in this run. After the first answer only the story panel step is shown. */
+  steps?: TourStep[];
   getTargetElement: (step: TourStep) => HTMLElement | null;
   onNext: () => void;
   onSkip: () => void;
@@ -42,6 +44,7 @@ interface InterviewTourProps {
 export function InterviewTour({
   open,
   step,
+  steps = [1, 2, 3],
   getTargetElement,
   onNext,
   onSkip,
@@ -108,8 +111,15 @@ export function InterviewTour({
         top = Math.max(margin, box.top - measuredHeight - gap);
       }
     } else if (step === 3) {
-      left = Math.max(16, box.left - cardWidth - 18);
-      top = Math.max(72, Math.min(box.top, vh - measuredHeight - 16));
+      // Prefer directly under the story panel, so the card never covers the
+      // conversation; fall back to the panel's left side when there's no room.
+      if (box.bottom + gap + measuredHeight <= vh - 16) {
+        left = Math.max(16, Math.min(box.left, vw - cardWidth - 16));
+        top = box.bottom + gap;
+      } else {
+        left = Math.max(16, box.left - cardWidth - 18);
+        top = Math.max(72, Math.min(box.top, vh - measuredHeight - 16));
+      }
     } else if (step === 2) {
       left = Math.max(16, Math.min(box.left, vw - cardWidth - 16));
       top = Math.max(72, box.top - measuredHeight - gap);
@@ -236,9 +246,11 @@ export function InterviewTour({
         className="fixed z-50 rounded-[16px] border-[1.5px] border-[#5B2147] bg-white p-5 shadow-[0_18px_40px_rgba(42,26,36,0.16)] focus:outline-none motion-reduce:transition-none"
       >
         <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-medium text-[#6B5560] tabular-nums">
-            {step} of 3
-          </span>
+          {steps.length > 1 && (
+            <span className="text-xs font-medium text-[#6B5560] tabular-nums">
+              {steps.indexOf(step) + 1} of {steps.length}
+            </span>
+          )}
         </div>
 
         <h3
@@ -261,7 +273,7 @@ export function InterviewTour({
             onClick={onSkip}
             className="text-sm font-medium text-[#5B2147] underline underline-offset-4 hover:text-[#4A1A3A] focus-visible:outline-2 focus-visible:outline-[#5B2147] focus-visible:outline-offset-2 rounded-[6px] px-1 py-1 cursor-pointer"
           >
-            Skip tour
+            {steps.length > 1 ? 'Skip tour' : 'Dismiss'}
           </button>
 
           <button
@@ -269,7 +281,7 @@ export function InterviewTour({
             onClick={onNext}
             className="inline-flex h-9 items-center justify-center rounded-full bg-[#5B2147] px-4 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#4A1A3A] focus-visible:outline-2 focus-visible:outline-[#5B2147] focus-visible:outline-offset-2 motion-reduce:transition-none cursor-pointer"
           >
-            {step === 3 ? 'Got it' : 'Next'}
+            {steps.indexOf(step) === steps.length - 1 ? 'Got it' : 'Next'}
           </button>
         </div>
       </div>
