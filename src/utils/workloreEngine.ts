@@ -1038,16 +1038,73 @@ export function containsFirstPersonI(bulletText: string): boolean {
   return false;
 }
 
+/**
+ * Size claims an AI likes to add ("multi-million", "nationwide") that are not
+ * numbers, so the number check alone misses them. Allowed only when the user
+ * said something with the same root.
+ */
+const SCALE_TERMS: Array<{ pattern: RegExp; roots: string[] }> = [
+  { pattern: /\bmulti-?millions?\b|\bmillions?\b/i, roots: ['million'] },
+  { pattern: /\bmulti-?billions?\b|\bbillions?\b/i, roots: ['billion'] },
+  { pattern: /\bnation(?:wide|al(?:ly)?)\b/i, roots: ['nation', 'country', 'countrywide'] },
+  {
+    pattern: /\bglobal(?:ly)?\b|\bworldwide\b|\binternational(?:ly)?\b/i,
+    roots: ['global', 'worldwide', 'international', 'countries'],
+  },
+  {
+    pattern: /\b(?:enterprise|company|organi[sz]ation|org)-?wide\b/i,
+    roots: ['enterprise', 'company-wide', 'company wide', 'whole company', 'entire company', 'organisation', 'organization'],
+  },
+  { pattern: /\blarge-?scale\b/i, roots: ['large', 'scale'] },
+  { pattern: /\bthousands\b/i, roots: ['thousand'] },
+  { pattern: /\bhundreds\b/i, roots: ['hundred'] },
+  { pattern: /\bfortune\s?500\b/i, roots: ['fortune'] },
+];
+
+export function findUnfoundedScaleWords(text: string, allAnswersText: string): string[] {
+  const corpus = allAnswersText.toLowerCase();
+  const found: string[] = [];
+  for (const term of SCALE_TERMS) {
+    const match = text.match(term.pattern);
+    if (!match) continue;
+    if (term.roots.some((root) => corpus.includes(root))) continue;
+    found.push(match[0]);
+  }
+  return found;
+}
+
+/**
+ * Topics many recruiters read as a red flag on a resume. Fine in an interview
+ * story; flagged (not blocked) when they show up in a bullet.
+ */
+const SENSITIVE_TOPICS: Array<{ pattern: RegExp; label: string }> = [
+  { pattern: /\blay-?offs?\b|\blaid[\s-]+off\b/i, label: 'layoffs' },
+  { pattern: /\bredundanc(?:y|ies)\b|\bmade redundant\b/i, label: 'redundancies' },
+  { pattern: /\bdownsiz(?:e|ed|ing)\b/i, label: 'downsizing' },
+  { pattern: /\b(?:got|was|were|being) fired\b/i, label: 'being fired' },
+];
+
+export function findSensitiveTopic(text: string): string | null {
+  const hit = SENSITIVE_TOPICS.find((t) => t.pattern.test(text));
+  return hit ? hit.label : null;
+}
+
 export function validateAiBullet(
   bulletText: string,
   allAnswersText: string,
   hiddenNames: HiddenNameRule[],
-): { valid: boolean; reason?: 'number' | 'hidden_name' | 'leadership' | 'first_person' } {
+): {
+  valid: boolean;
+  reason?: 'number' | 'hidden_name' | 'leadership' | 'first_person' | 'scale';
+} {
   const cleaned = bulletText.trim();
   if (!cleaned) return { valid: true };
 
   if (!allNumbersExistInAnswers(cleaned, allAnswersText)) {
     return { valid: false, reason: 'number' };
+  }
+  if (findUnfoundedScaleWords(cleaned, allAnswersText).length > 0) {
+    return { valid: false, reason: 'scale' };
   }
   if (containsOriginalHiddenName(cleaned, hiddenNames)) {
     return { valid: false, reason: 'hidden_name' };
@@ -1070,13 +1127,19 @@ export function validateInterviewAnswer(
   answerText: string,
   allAnswersText: string,
   hiddenNames: HiddenNameRule[],
-): { valid: boolean; reason?: 'number' | 'hidden_name' | 'leadership' | 'too_short' } {
+): {
+  valid: boolean;
+  reason?: 'number' | 'hidden_name' | 'leadership' | 'too_short' | 'scale';
+} {
   const cleaned = answerText.trim();
   if (cleaned.split(/\s+/).filter(Boolean).length < 20) {
     return { valid: false, reason: 'too_short' };
   }
   if (!allNumbersExistInAnswers(cleaned, allAnswersText)) {
     return { valid: false, reason: 'number' };
+  }
+  if (findUnfoundedScaleWords(cleaned, allAnswersText).length > 0) {
+    return { valid: false, reason: 'scale' };
   }
   if (containsOriginalHiddenName(cleaned, hiddenNames)) {
     return { valid: false, reason: 'hidden_name' };
@@ -1120,8 +1183,15 @@ export function findUnfoundedLeadershipWord(
 export function describeBlockedDraft(
   draft: string,
   allAnswersText: string,
-  reason: 'number' | 'hidden_name' | 'leadership' | 'first_person' | undefined,
+  reason: 'number' | 'hidden_name' | 'leadership' | 'first_person' | 'scale' | undefined,
 ): string | null {
+  if (reason === 'scale') {
+    const words = findUnfoundedScaleWords(draft, allAnswersText);
+    const shown = words.slice(0, 2).map((w) => `“${w}”`).join(' and ');
+    return shown
+      ? `Blocked an AI draft that called it ${shown}. You never said that.`
+      : 'Blocked an AI draft that made the project sound bigger than you said.';
+  }
   if (reason === 'number') {
     const nums = findUnfoundedNumbers(draft, allAnswersText);
     const shown = nums.slice(0, 2).map((n) => `“${n}”`).join(' and ');

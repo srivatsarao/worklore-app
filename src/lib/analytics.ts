@@ -92,7 +92,7 @@ export interface AnalyticsEventMap {
     element: ElementKey;
   };
   guardrail_blocked: {
-    reason: 'number' | 'hidden_name' | 'leadership' | 'first_person';
+    reason: 'number' | 'hidden_name' | 'leadership' | 'first_person' | 'scale';
   };
   interview_answers_generated: {
     count: number;

@@ -41,6 +41,8 @@ import {
   describeBlockedDraft,
   findUnfoundedLeadershipWord,
   findUnfoundedNumbers,
+  findUnfoundedScaleWords,
+  findSensitiveTopic,
   buildFallbackBullets,
   BULLET_META,
   BULLET_ORDER,
@@ -1071,8 +1073,19 @@ export function ReviewScreen({
     .map(({ composed }, i) => ({ index: i + 1, text: composed.plainText }))
     .filter((b) => b.text.trim().length > 0);
   const numberIssues = checkedBullets
-    .map((b) => ({ ...b, nums: findUnfoundedNumbers(b.text, liveCorpus) }))
+    .map((b) => ({
+      ...b,
+      nums: [
+        ...findUnfoundedNumbers(b.text, liveCorpus),
+        ...findUnfoundedScaleWords(b.text, liveCorpus).map((w) => `“${w}”`),
+      ],
+    }))
     .filter((b) => b.nums.length > 0);
+  // Red-flag topics: warn if a bullet carries one; say so if we left it out.
+  const sensitiveInBullets = checkedBullets
+    .map((b) => ({ ...b, topic: findSensitiveTopic(b.text) }))
+    .filter((b) => b.topic);
+  const sensitiveInAnswers = findSensitiveTopic(liveCorpus);
   const roleIssues = checkedBullets
     .map((b) => ({ ...b, word: findUnfoundedLeadershipWord(b.text, liveCorpus) }))
     .filter((b) => b.word);
@@ -1318,7 +1331,7 @@ export function ReviewScreen({
                   )}
                   <span>
                     {numberIssues.length === 0
-                      ? 'Every number is one you gave'
+                      ? 'Every number and size is one you gave'
                       : `Bullet ${numberIssues[0].index} has ${numberIssues[0].nums[0]}, which isn’t in your answers. Fine if it’s right; add it to your story so it’s on record.`}
                   </span>
                 </li>
@@ -1347,6 +1360,27 @@ export function ReviewScreen({
                         : `Bullet ${nameIssues[0].index} shows a name you asked to hide.`}
                     </span>
                   </li>
+                )}
+                {sensitiveInBullets.length > 0 ? (
+                  <li className="flex items-start gap-1.5 sm:col-span-2">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8A5A12]" aria-hidden="true" />
+                    <span>
+                      Bullet {sensitiveInBullets[0].index} mentions {sensitiveInBullets[0].topic}.
+                      Many recruiters read that as a red flag on a resume. It can still
+                      make a strong interview answer.
+                    </span>
+                  </li>
+                ) : (
+                  sensitiveInAnswers && (
+                    <li className="flex items-start gap-1.5 sm:col-span-2">
+                      <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#5B2147]" aria-hidden="true" />
+                      <span>
+                        Left out the {sensitiveInAnswers} you mentioned. Many recruiters
+                        read that as a red flag on a resume, but it can make a strong
+                        interview answer.
+                      </span>
+                    </li>
+                  )
                 )}
                 {blockedDraftCount > 0 && (
                   <li className="flex items-start gap-1.5">
