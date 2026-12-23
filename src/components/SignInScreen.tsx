@@ -170,6 +170,11 @@ export function SignInScreen({
           new project.
         </p>
 
+        <p className="mt-2 text-xs leading-relaxed text-[#6B5560]">
+          Your email is only used to sign you in and keep your projects saved.
+          No marketing emails, and it’s never shared.
+        </p>
+
         {!isSupabaseConfigured && (
           <div className="mt-4 rounded-[12px] border border-[#EADFE3] bg-white p-3.5 text-xs leading-relaxed text-[#6B5560]">
             Supabase environment variables (

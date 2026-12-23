@@ -145,18 +145,19 @@ export function InterviewAnswers({
 
   return (
     <section
+      id="interview-answers"
       aria-labelledby="interview-answers-title"
-      className="rounded-[12px] border border-[#EADFE3] bg-white p-5 sm:p-6"
+      className="scroll-mt-20 rounded-[16px] bg-[#5B2147] p-5 text-white shadow-[0_16px_40px_rgba(45,12,33,0.18)] sm:p-6"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 max-w-[32rem]">
           <h3
             id="interview-answers-title"
-            className="font-display text-xl font-medium text-[#2A1A24]"
+            className="font-display text-2xl font-medium text-white"
           >
             Get ready for the interview
           </h3>
-          <p className="mt-1 text-sm leading-relaxed text-[#6B5560]">
+          <p className="mt-1 text-sm leading-relaxed text-[#F1E4EB]">
             The same story, as answers you can say out loud. Built only from what
             you told Worklore.
           </p>
@@ -167,7 +168,7 @@ export function InterviewAnswers({
             type="button"
             onClick={generate}
             disabled={disabled || phase === 'loading'}
-            className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#5B2147] bg-white px-4 py-2.5 text-sm font-medium text-[#5B2147] transition-colors hover:bg-[#F9E8F2] disabled:cursor-not-allowed disabled:opacity-55 whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#C5F666] px-5 py-3 text-sm font-semibold text-[#2D0C21] transition-colors hover:bg-[#B5E84F] disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap cursor-pointer"
           >
             <MessageSquareText className="h-4 w-4" aria-hidden="true" />
             <span>
@@ -182,7 +183,7 @@ export function InterviewAnswers({
       </div>
 
       {phase === 'error' && (
-        <p role="alert" className="mt-4 text-sm text-[#6B5560]">
+        <p role="alert" className="mt-4 text-sm text-[#F1E4EB]">
           Couldn’t write answers that stick to your own details this time. Try
           again, or add more to your answers first.
         </p>
@@ -193,7 +194,7 @@ export function InterviewAnswers({
           {items.map((item, index) => (
             <article
               key={`${index}-${item.question}`}
-              className="rounded-[12px] border border-[#EADFE3] bg-[#FBF7F4] p-4 sm:p-5"
+              className="rounded-[12px] bg-[#FBF7F4] p-4 text-[#2A1A24] sm:p-5"
             >
               <p className="text-xs font-medium text-[#6B5560]">
                 Question {index + 1}
@@ -247,7 +248,7 @@ export function InterviewAnswers({
           ))}
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs leading-relaxed text-[#6B5560]">
+            <p className="text-xs leading-relaxed text-[#F1E4EB]">
               {rejected > 0
                 ? `${rejected === 1 ? '1 answer was' : `${rejected} answers were`} left out because ${rejected === 1 ? 'it' : 'they'} used a detail you didn’t give. `
                 : ''}
@@ -256,7 +257,7 @@ export function InterviewAnswers({
             <button
               type="button"
               onClick={generate}
-              className="inline-flex items-center gap-1.5 rounded-[10px] px-3 py-1.5 text-xs font-medium text-[#6B5560] transition-colors hover:text-[#2A1A24] cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-[10px] px-3 py-1.5 text-xs font-medium text-[#F1E4EB] transition-colors hover:text-white cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Write them again</span>

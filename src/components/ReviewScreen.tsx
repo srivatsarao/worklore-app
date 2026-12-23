@@ -1396,6 +1396,21 @@ export function ReviewScreen({
             </div>
           )}
 
+          {hasAnyAnswer && !isGeneratingBullets && (
+            <button
+              type="button"
+              onClick={() =>
+                document
+                  .getElementById('interview-answers')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }
+              className="flex w-full items-center justify-between gap-3 rounded-[12px] bg-[#5B2147] px-4 py-3 text-left text-sm font-medium text-white transition-colors hover:bg-[#4A1A3A] cursor-pointer"
+            >
+              <span>Next: turn these into 3 interview answers</span>
+              <ArrowDown className="h-4 w-4 shrink-0 text-[#C5F666]" aria-hidden="true" />
+            </button>
+          )}
+
           {staleElementKey && !isGeneratingBullets && (
             <div
               role="status"

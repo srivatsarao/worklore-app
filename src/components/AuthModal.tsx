@@ -185,6 +185,11 @@ export function AuthModal({
             : 'Access your saved projects and resume bullets.'}
         </p>
 
+        <p className="mt-2 text-xs leading-relaxed text-[#6B5560]">
+          Your email is only used to sign you in and keep your projects saved.
+          No marketing emails, and it’s never shared.
+        </p>
+
         {!isSupabaseConfigured && (
           <div className="mt-4 rounded-[10px] border border-[#EADFE3] bg-[#FBF7F4] p-3.5 text-xs leading-relaxed text-[#6B5560]">
             Supabase environment variables (<code className="text-[#2A1A24]">VITE_SUPABASE_URL</code>{' '}

@@ -1695,6 +1695,14 @@ export function InterviewScreen({
                   </div>
                 )}
 
+                {!isCompletedAll && !project.messages.some((m) => m.sender === 'user') && (
+                  <p className="px-2 pb-1 pt-1 text-xs leading-relaxed text-[#6B5560]">
+                    The more detail you give, the better your bullets: who was
+                    involved, what changed, any numbers you remember. You can add
+                    more to any answer later.
+                  </p>
+                )}
+
                 {!isCompletedAll && speech.isListening && (
                   <p
                     role="status"
